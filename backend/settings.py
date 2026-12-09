@@ -1,0 +1,56 @@
+"""Cấu hình ứng dụng đọc từ biến môi trường (tương tự appsettings + User Secrets)."""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass, field
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+VERSION = "2.0.0"
+
+
+def _int(name: str, default: int) -> int:
+    try:
+        return int(os.environ.get(name, default))
+    except ValueError:
+        return default
+
+
+@dataclass(frozen=True)
+class AppSettings:
+    environment: str = "Production"
+    app_db: Path = ROOT / "reviews.sqlite3"
+    auth_secret: str | None = None
+    token_minutes: int = 480
+    admin_user: str = "admin"
+    admin_password: str | None = None
+    legacy_editor_user: str = "editor"
+    legacy_editor_password: str | None = None
+    sql_connection: str | None = None
+    cors_origins: tuple[str, ...] = field(default_factory=tuple)
+    login_max_failures: int = 5
+    login_lock_seconds: int = 300
+
+    @classmethod
+    def from_env(cls) -> "AppSettings":
+        db = os.environ.get("INVENTORY_APP_DB") or os.environ.get("INVENTORY_REVIEWS_DB")
+        origins = os.environ.get("INVENTORY_CORS_ORIGINS", "")
+        return cls(
+            environment=os.environ.get("INVENTORY_ENVIRONMENT", "Production"),
+            app_db=Path(db) if db else ROOT / "reviews.sqlite3",
+            auth_secret=os.environ.get("INVENTORY_AUTH_SECRET") or None,
+            token_minutes=_int("INVENTORY_TOKEN_MINUTES", 480),
+            admin_user=os.environ.get("INVENTORY_ADMIN_USER", "admin"),
+            admin_password=os.environ.get("INVENTORY_ADMIN_PASSWORD") or None,
+            legacy_editor_user=os.environ.get("INVENTORY_EDITOR_USER", "editor"),
+            legacy_editor_password=os.environ.get("INVENTORY_EDITOR_PASSWORD") or None,
+            sql_connection=os.environ.get("INVENTORY_SQL_CONNECTION") or None,
+            cors_origins=tuple(o.strip() for o in origins.split(",") if o.strip()),
+            login_max_failures=_int("INVENTORY_LOGIN_MAX_FAILURES", 5),
+            login_lock_seconds=_int("INVENTORY_LOGIN_LOCK_SECONDS", 300),
+        )
+
+    @property
+    def is_development(self) -> bool:
+        return self.environment.lower() == "development"

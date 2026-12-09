@@ -1,0 +1,25 @@
+services:
+  web:
+    build: .
+    ports:
+      - "127.0.0.1:${INVENTORY_WEB_PORT:-61625}:8088"
+    environment:
+      - INVENTORY_ENVIRONMENT=${INVENTORY_ENVIRONMENT:-Production}
+      - INVENTORY_AUTH_SECRET
+      - INVENTORY_ADMIN_USER
+      - INVENTORY_ADMIN_PASSWORD
+      - INVENTORY_SQL_CONNECTION
+      - INVENTORY_EDITOR_USER
+      - INVENTORY_EDITOR_PASSWORD
+      - INVENTORY_CORS_ORIGINS
+    volumes:
+      - reviews:/data
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8088/health/live"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+volumes:
+  reviews:

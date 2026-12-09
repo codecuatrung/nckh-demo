@@ -1,0 +1,305 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>HỆ THỐNG DỰ BÁO NHU CẦU VÀ HỖ TRỢ NHẬP VẬT TƯ TIÊU HAO</title>
+  <link rel="stylesheet" href="/vendor/bootstrap/bootstrap.min.css">
+  <link rel="stylesheet" href="/vendor/bootstrap-icons/bootstrap-icons.min.css">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <div class="lm-shell" id="shell">
+    <div class="lm-backdrop" id="sidebar-backdrop"></div>
+    <aside class="lm-sidebar" id="sidebar" aria-label="Điều hướng chính">
+      <div class="lm-brand">
+        <div class="lm-brand-badge"><i class="bi bi-hospital"></i></div>
+        <div class="min-w-0">
+          <div class="lm-brand-text">HỆ THỐNG DỰ BÁO NHU CẦU VÀ HỖ TRỢ NHẬP VẬT TƯ TIÊU HAO</div>
+          <div class="lm-brand-sub text-truncate" id="brand-department">Khoa Dược · Vật tư Y tế</div>
+        </div>
+      </div>
+      <nav class="lm-nav" id="navigation"></nav>
+      <div class="lm-sidebar-foot">
+        <div class="small text-truncat
+        e" id="sidebar-unit">Bệnh viện Đa khoa</div>
+        <span id="meta-version" class="small opacity-75">v2.0.0</span>
+      </div>
+    </aside>
+
+    <div class="lm-body">
+      <header class="lm-topbar">
+        <button class="btn btn-sm btn-light" id="sidebar-toggle" type="button" aria-label="Ẩn/hiện thanh bên">
+          <i class="bi bi-list"></i>
+        </button>
+
+        <div class="min-w-0">
+          <h1 class="lm-page-title" id="page-title">Tổng quan kho</h1>
+        </div>
+
+        <div class="ms-auto d-flex align-items-center gap-2 gap-md-3">
+          <a href="#input" class="lm-hub-status text-decoration-none d-none d-sm-inline-flex align-items-center gap-1" id="dataset-badge" data-state="live" title="Chuyển hoặc nạp bộ dữ liệu kho">
+            <i class="bi bi-database-check"></i> <span id="dataset-label">Kho chuẩn · Chu kỳ 2026</span>
+          </a>
+
+          <span class="lm-hub-status d-none d-lg-inline-flex align-items-center gap-1" id="health-status" data-state="connecting" title="Trạng thái máy chủ">
+            <i class="bi bi-broadcast"></i> <span id="health-label">Đang kết nối</span>
+          </span>
+
+          <div class="dropdown">
+            <button class="btn btn-sm btn-light position-relative" data-bs-toggle="dropdown" type="button" aria-label="Cảnh báo hạn dùng">
+              <i class="bi bi-bell"></i>
+              <span id="alert-badge" class="position-absolute top-0 start-100 translate-middle badge rounded-pill text-bg-danger d-none" style="font-size: 0.6rem">0</span>
+            </button>
+            <div class="dropdown-menu dropdown-menu-end p-0 shadow-sm" style="width: 350px; max-height: 420px; overflow-y: auto">
+              <div class="d-flex align-items-center justify-content-between px-3 py-2 border-bottom">
+                <span class="fw-semibold small">Cảnh báo hạn dùng &amp; tồn dư</span>
+                <span class="text-muted small" id="alert-summary">0 mã</span>
+              </div>
+              <div id="alert-list">
+                <div class="px-3 py-4 text-center text-muted small">Đang tải cảnh báo…</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="dropdown" id="user-menu">
+            <button class="btn btn-sm btn-light dropdown-toggle d-flex align-items-center gap-1" data-bs-toggle="dropdown" type="button">
+              <i class="bi bi-person-circle"></i>
+              <span id="user-display">Tài khoản</span>
+            </button>
+            <ul class="dropdown-menu dropdown-menu-end shadow-sm" id="user-dropdown-items"></ul>
+          </div>
+        </div>
+      </header>
+
+      <main class="lm-content" id="main" tabindex="-1">
+        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3" id="page-subheader">
+          <p class="text-muted small mb-0" id="page-description"></p>
+          <div class="d-flex align-items-center gap-2 d-none" id="item-filter">
+            <label for="item-select" class="form-label mb-0 small fw-semibold text-nowrap">Vật tư:</label>
+            <select id="item-select" class="form-select form-select-sm" style="min-width: 240px"></select>
+          </div>
+        </div>
+
+        <div id="status-banner" class="d-none" role="status" aria-live="polite"></div>
+        <div id="content"></div>
+
+        <footer class="lm-footer mt-4 pt-3 border-top d-flex flex-wrap justify-content-between align-items-center gap-2 small text-muted">
+          <span id="footer-unit">Hệ thống Dự báo Nhu cầu &amp; Dự trù Kinh phí Vật tư Tiêu hao</span>
+          <span>Chỉ hỗ trợ ra quyết định · Không lưu thông tin người bệnh · Quyết định cuối do cán bộ có thẩm quyền phê duyệt</span>
+        </footer>
+      </main>
+    </div>
+  </div>
+
+  <!-- Modal Đăng nhập -->
+  <div class="modal fade" id="loginModal" tabindex="-1" aria-labelledby="loginModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+      <div class="modal-content">
+        <form id="login-form">
+          <div class="ms-login-hero d-flex align-items-start justify-content-between">
+            <div>
+              <div class="d-flex align-items-center gap-2 mb-1">
+                <i class="bi bi-hospital fs-5"></i>
+                <span class="fw-bold small">HỆ THỐNG DỰ BÁO NHU CẦU VÀ HỖ TRỢ NHẬP VẬT TƯ TIÊU HAO</span>
+              </div>
+              <h5 class="mb-0 fw-bold" id="loginModalLabel">Đăng nhập Cán bộ</h5>
+              <div class="small opacity-75 mt-1">Xác thực phiên làm việc để phê duyệt dự trù &amp; quản trị kho</div>
+            </div>
+            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Đóng"></button>
+          </div>
+          <div class="modal-body p-4">
+            <div id="login-error" class="alert alert-danger py-2 small d-none"></div>
+            <div class="mb-3">
+              <label class="form-label fw-semibold small" for="login-username">Tên đăng nhập</label>
+              <div class="input-group">
+                <span class="input-group-text bg-light"><i class="bi bi-person"></i></span>
+                <input class="form-control" id="login-username" name="username" placeholder="Nhập tài khoản" autocomplete="username" required>
+              </div>
+            </div>
+            <div class="mb-3">
+              <label class="form-label fw-semibold small" for="login-password">Mật khẩu</label>
+              <div class="input-group">
+                <span class="input-group-text bg-light"><i class="bi bi-lock"></i></span>
+                <input class="form-control" id="login-password" name="password" type="password" placeholder="Nhập mật khẩu" autocomplete="current-password" required>
+              </div>
+            </div>
+            <div class="d-flex flex-wrap gap-1 small text-muted">
+              <span class="badge text-bg-light border">Quản trị hệ thống</span>
+              <span class="badge text-bg-light border">Thủ kho / Biên tập</span>
+              <span class="badge text-bg-light border">Người xem</span>
+            </div>
+          </div>
+          <div class="modal-footer bg-light">
+            <button type="button" class="btn btn-light" data-bs-dismiss="modal">Hủy</button>
+            <button type="submit" class="btn btn-primary px-4" id="login-submit"><i class="bi bi-box-arrow-in-right me-1"></i>Đăng nhập</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Đổi mật khẩu -->
+  <div class="modal fade" id="passwordModal" tabindex="-1" aria-labelledby="passwordModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+      <div class="modal-content">
+        <form id="password-form">
+          <div class="modal-header">
+            <h5 class="modal-title" id="passwordModalLabel"><i class="bi bi-key me-2"></i>Đổi mật khẩu</h5>
+            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button>
+          </div>
+          <div class="modal-body">
+            <div id="password-error" class="alert alert-danger py-2 small d-none"></div>
+            <div class="mb-3">
+              <label class="form-label" for="pw-current">Mật khẩu hiện tại</label>
+              <input class="form-control" id="pw-current" name="currentPassword" type="password" autocomplete="current-password" required>
+            </div>
+            <div class="mb-2">
+              <label class="form-label" for="pw-new">Mật khẩu mới (tối thiểu 8 ký tự)</label>
+              <input class="form-control" id="pw-new" name="newPassword" type="password" minlength="8" autocomplete="new-password" required>
+            </div>
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-light" data-bs-dismiss="modal">Hủy</button>
+            <button type="submit" class="btn btn-primary">Cập nhật</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Thông tin đơn vị (Admin) -->
+  <div class="modal fade" id="profileModal" tabindex="-1" aria-labelledby="profileModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+      <div class="modal-content">
+        <form id="profile-form">
+          <div class="modal-header">
+            <h5 class="modal-title" id="profileModalLabel"><i class="bi bi-building-gear me-2"></i>Thông tin đơn vị &amp; Cơ sở y tế</h5>
+            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button>
+          </div>
+          <div class="modal-body">
+            <div id="profile-error" class="alert alert-danger py-2 small d-none"></div>
+            <div class="mb-3">
+              <label class="form-label" for="prof-unit">Tên cơ sở y tế / Bệnh viện</label>
+              <input class="form-control" id="prof-unit" name="unitName" required maxlength="160">
+            </div>
+            <div class="mb-3">
+              <label class="form-label" for="prof-dept">Khoa / Phòng quản lý kho</label>
+              <input class="form-control" id="prof-dept" name="departmentName" required maxlength="160">
+            </div>
+            <div class="mb-2">
+              <label class="form-label" for="prof-ds">Tên hiển thị kho mặc định</label>
+              <input class="form-control" id="prof-ds" name="defaultDatasetLabel" required maxlength="100">
+            </div>
+            <div class="form-text">Thông tin này hiển thị trên thanh tiêu đề và tự động in trên Phiếu đề xuất nhập hàng PDF.</div>
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-light" data-bs-dismiss="modal">Hủy</button>
+            <button type="submit" class="btn btn-primary">Lưu thông tin</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Thêm vật tư mới (Cold-start) -->
+  <div class="modal fade" id="newItemModal" tabindex="-1" aria-labelledby="newItemModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered">
+      <div class="modal-content">
+        <form id="new-item-form">
+          <div class="modal-header">
+            <h5 class="modal-title" id="newItemModalLabel"><i class="bi bi-plus-circle me-2 text-primary"></i>Thêm vật tư tiêu hao mới</h5>
+            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button>
+          </div>
+          <div class="modal-body">
+            <div id="new-item-error" class="alert alert-danger py-2 small d-none"></div>
+            <div class="alert alert-info py-2 small">
+              <i class="bi bi-info-circle me-1"></i>
+              Vật tư mới chưa đủ 52 tuần lịch sử sẽ tự động chạy ở chế độ <strong>Khởi tạo (Cold-start)</strong> bằng mức tiêu thụ dự kiến/tuần và tự nâng lên Random Forest khi tích lũy đủ dữ liệu.
+            </div>
+            <div class="row g-3">
+              <div class="col-md-4">
+                <label class="form-label small fw-semibold">Mã vật tư *</label>
+                <input class="form-control form-control-sm mono" name="code" placeholder="VD: VT05" pattern="[A-Za-z0-9_\-]{2,32}" required>
+              </div>
+              <div class="col-md-8">
+                <label class="form-label small fw-semibold">Tên vật tư *</label>
+                <input class="form-control form-control-sm" name="name" placeholder="VD: Khẩu trang y tế N95" required>
+              </div>
+              <div class="col-6 col-md-3">
+                <label class="form-label small fw-semibold">Đơn vị tính</label>
+                <input class="form-control form-control-sm" name="unit" value="chiếc" required>
+              </div>
+              <div class="col-6 col-md-3">
+                <label class="form-label small fw-semibold">Quy cách gói</label>
+                <input class="form-control form-control-sm" type="number" name="pack" value="10" min="1" max="10000" required>
+              </div>
+              <div class="col-6 col-md-3">
+                <label class="form-label small fw-semibold">Đơn giá (₫)</label>
+                <input class="form-control form-control-sm" type="number" name="cost" value="5000" min="0" required>
+              </div>
+              <div class="col-6 col-md-3">
+                <label class="form-label small fw-semibold">Ước lượng dùng/tuần *</label>
+                <input class="form-control form-control-sm" type="number" name="initialDemand" value="30" min="1" required>
+              </div>
+              <div class="col-4">
+                <label class="form-label small">Thời gian giao (tuần)</label>
+                <input class="form-control form-control-sm" type="number" name="leadWeeks" value="2" min="1" max="8" required>
+              </div>
+              <div class="col-4">
+                <label class="form-label small">Tồn dự phòng</label>
+                <input class="form-control form-control-sm" type="number" name="reserve" value="15" min="0" required>
+              </div>
+              <div class="col-4">
+                <label class="form-label small">Đặt tối thiểu (MOQ)</label>
+                <input class="form-control form-control-sm" type="number" name="moq" value="0" min="0" required>
+              </div>
+            </div>
+            <hr class="my-3">
+            <div class="small fw-semibold mb-2 text-muted">Nhập sẵn lô đầu tiên (tùy chọn)</div>
+            <div class="row g-3">
+              <div class="col-md-4">
+                <label class="form-label small">Số lô đầu tiên</label>
+                <input class="form-control form-control-sm mono" name="initialLotCode" placeholder="VD: VT05-L01">
+              </div>
+              <div class="col-md-4">
+                <label class="form-label small">Số lượng nhập</label>
+                <input class="form-control form-control-sm" type="number" name="initialLotQty" min="0" placeholder="VD: 100">
+              </div>
+              <div class="col-md-4">
+                <label class="form-label small">Hạn dùng</label>
+                <input class="form-control form-control-sm" type="date" name="initialLotExpiry">
+              </div>
+            </div>
+          </div>
+          <div class="modal-footer bg-light">
+            <button type="button" class="btn btn-light" data-bs-dismiss="modal">Hủy</button>
+            <button type="submit" class="btn btn-primary"><i class="bi bi-check2-circle me-1"></i>Tạo vật tư</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Lịch trình tiêu thụ FEFO theo lô -->
+  <div class="modal fade" id="fefoModal" tabindex="-1" aria-labelledby="fefoModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h5 class="modal-title" id="fefoModalLabel"><i class="bi bi-clock-history me-2"></i>Lịch trình tiêu thụ FEFO theo tuần</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button>
+        </div>
+        <div class="modal-body" id="fefo-modal-body"></div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Đóng</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast-container position-fixed bottom-0 end-0 p-3" id="toast-container"></div>
+
+  <script src="/vendor/bootstrap/bootstrap.bundle.min.js"></script>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

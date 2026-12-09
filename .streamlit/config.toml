@@ -1,0 +1,11 @@
+[theme]
+primaryColor = "#087F73"
+backgroundColor = "#F7FAFC"
+secondaryBackgroundColor = "#E8F2F5"
+textColor = "#142D3B"
+
+[client]
+showSidebarNavigation = false
+
+[server]
+address = "127.0.0.1"

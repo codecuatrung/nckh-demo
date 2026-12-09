@@ -1,0 +1,11 @@
+__pycache__/
+.venv/
+/.env
+*.py[cod]
+/reviews.sqlite3*
+/native/build/
+/native/*.dll
+/native/*.dylib
+/native/*.so
+/tools/*/bin/
+/tools/*/obj/

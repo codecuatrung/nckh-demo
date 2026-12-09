@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Quản lý dữ liệu · Dự báo vật tư</title>
+  <link rel="stylesheet" href="/style.css">
+  <script defer src="/manage.js"></script>
+</head>
+<body class="manage-page">
+  <header class="manage-topbar">
+    <a class="brand" href="/">
+      <span class="brand-icon" aria-hidden="true"></span>
+      <span><strong>Dự báo vật tư</strong><small>tiêu hao y tế</small></span>
+    </a>
+    <a class="button subtle" href="/"><span aria-hidden="true">←</span> Trang phân tích</a>
+  </header>
+  <main>
+    <header class="page-head">
+      <div>
+        <h1>Quản lý dữ liệu</h1>
+        <p class="page-description">Cập nhật nhu cầu theo tuần và tồn kho theo lô.</p>
+      </div>
+    </header>
+    <p id="status" role="status"></p>
+    <div class="manage-layout">
+      <section class="panel manage-login" aria-labelledby="login-title">
+        <header class="panel-head"><h2 id="login-title">Đăng nhập</h2></header>
+        <form id="login">
+          <label>Tài khoản<input name="username" autocomplete="username" required></label>
+          <label>Mật khẩu<input type="password" name="password" autocomplete="current-password" required></label>
+          <button type="submit" class="primary">Đăng nhập</button>
+        </form>
+        <div id="account" class="manage-account" hidden>
+          <p id="account-name"></p>
+          <button type="button" id="sign-out">Đăng xuất</button>
+        </div>
+      </section>
+      <div class="manage-data">
+        <section class="panel manage-versions" id="versions" aria-labelledby="versions-title" hidden>
+          <header class="panel-head"><h2 id="versions-title">Phiên bản dữ liệu</h2></header>
+          <div class="manage-controls">
+            <label id="picker" hidden>Bộ dữ liệu<select id="datasets"></select></label>
+            <button id="new" type="button" hidden>+ Tạo bộ dữ liệu</button>
+          </div>
+        </section>
+        <form class="panel" id="edit" hidden>
+          <div class="manage-editors">
+            <label>Nhu cầu theo tuần
+              <code>week,item,demand</code>
+              <textarea name="demand" required maxlength="2000000" spellcheck="false"></textarea>
+            </label>
+            <label>Tồn kho theo lô
+              <code>item,lot,quantity,expiry,unit_cost</code>
+              <textarea name="lots" required maxlength="2000000" spellcheck="false"></textarea>
+            </label>
+          </div>
+          <label>Lý do thay đổi<input name="note" required maxlength="1000"></label>
+          <button type="submit" class="primary">Lưu phiên bản</button>
+        </form>
+        <section class="panel" id="audit" aria-labelledby="audit-title" hidden>
+          <header class="panel-head"><h2 id="audit-title">Lịch sử thay đổi</h2></header>
+          <p id="history-empty" class="empty">Phiên bản này chưa có lịch sử chỉnh sửa.</p>
+          <ul id="history" class="manage-history"></ul>
+        </section>
+      </div>
+    </div>
+  </main>
+</body>
+</html>

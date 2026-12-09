@@ -1,0 +1,102 @@
+"""Endpoints quản lý bộ dữ liệu CSV 2 bảng và Excel 5 bảng chuẩn hóa (Phụ lục 2A)."""
+
+from __future__ import annotations
+
+from fastapi import APIRouter, Depends, Request
+from fastapi.responses import Response
+
+from backend.application import datasets
+from backend.application.contracts import DatasetEdit, Upload
+from backend.application.exceptions import ValidationFailed
+from backend.application.users import Principal
+from backend.infrastructure.app_db import AppDatabase
+from backend.web.deps import client_ip, get_app_db, require_permission
+from data_pipeline.five_tables import build_sample_five_table_workbook
+
+MAX_EXCEL_BYTES = 10 * 1024 * 1024
+
+
+def build_router(prefix: str, *, include_in_schema: bool = True) -> APIRouter:
+    router = APIRouter(prefix=prefix, tags=["Datasets"], include_in_schema=include_in_schema)
+
+    @router.get("/datasets")
+    def list_datasets(db: AppDatabase = Depends(get_app_db)):
+        return datasets.catalog(db)
+
+    @router.get("/datasets/template-5-tables.xlsx")
+    def download_template():
+        data = build_sample_five_table_workbook()
+        return Response(
+            content=data,
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={"Content-Disposition": 'attachment; filename="mau_5_bang_phu_luc_2A.xlsx"'},
+        )
+
+    @router.post("/datasets", status_code=201)
+    def upload_dataset(
+        payload: Upload,
+        request: Request,
+        actor: Principal = Depends(require_permission("datasets.manage")),
+        db: AppDatabase = Depends(get_app_db),
+    ):
+        result = datasets.create(payload.demand, payload.lots, app_db=db)
+        db.write_audit(
+            username=actor.username, action="dataset.create", entity="dataset",
+            entity_id=result["id"], detail={"items": result["items"], "weeks": result["weeks"]},
+            ip=client_ip(request),
+        )
+        return result
+
+    @router.post("/datasets/upload-excel", status_code=201)
+    async def upload_excel_five_tables(
+        request: Request,
+        name: str | None = None,
+        actor: Principal = Depends(require_permission("datasets.manage")),
+        db: AppDatabase = Depends(get_app_db),
+    ):
+        content = await request.body()
+        if not content:
+            raise ValidationFailed("Chưa nhận được nội dung tệp Excel (.xlsx).")
+        if len(content) > MAX_EXCEL_BYTES:
+            raise ValidationFailed("Tệp Excel vượt quá giới hạn 10 MB.")
+        result = datasets.create_from_five_tables(content, app_db=db, name=name)
+        db.write_audit(
+            username=actor.username, action="dataset.upload_excel", entity="dataset",
+            entity_id=result["id"],
+            detail={"items": result["items"], "weeks": result["weeks"], "sourceKind": "excel-5"},
+            ip=client_ip(request),
+        )
+        return result
+
+    @router.get("/datasets/{identifier}/metadata")
+    def read_dataset_metadata(identifier: str, db: AppDatabase = Depends(get_app_db)):
+        return datasets.get_metadata(identifier, db)
+
+    @router.get("/datasets/{identifier}/manage")
+    def read_dataset_source(
+        identifier: str,
+        _: Principal = Depends(require_permission("datasets.manage")),
+        db: AppDatabase = Depends(get_app_db),
+    ):
+        return datasets.source(identifier, app_db=db)
+
+    @router.post("/datasets/{identifier}/manage")
+    def edit_dataset(
+        identifier: str,
+        payload: DatasetEdit,
+        request: Request,
+        actor: Principal = Depends(require_permission("datasets.manage")),
+        db: AppDatabase = Depends(get_app_db),
+    ):
+        result = datasets.edit(
+            identifier, payload.demand, payload.lots, payload.note, actor.username, app_db=db
+        )
+        db.write_audit(
+            username=actor.username, action="dataset.edit", entity="dataset",
+            entity_id=result["id"],
+            detail={"source": identifier, "changed": result["changed"], "note": payload.note.strip()},
+            ip=client_ip(request),
+        )
+        return result
+
+    return router
