@@ -1,0 +1,16 @@
+[project]
+name = "vat-tu-tieu-hao"
+version = "2.0.0"
+description = "Hệ thống dự báo nhu cầu và hỗ trợ nhập vật tư tiêu hao có xét hạn dùng"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.115,<1",
+    "uvicorn>=0.30,<1",
+    "numpy>=2.0,<3",
+    "scikit-learn>=1.5,<2",
+    "openpyxl>=3.1,<4",
+    "reportlab>=4.2,<5",
+]
+
+[tool.vercel]
+entrypoint = "backend.api:app"

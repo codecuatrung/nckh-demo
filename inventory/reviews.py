@@ -2,13 +2,17 @@ import hashlib
 import json
 import os
 import sqlite3
+import tempfile
 from contextlib import closing, contextmanager
 from pathlib import Path
 
 
-DATABASE = Path(os.environ.get(
-    "INVENTORY_REVIEWS_DB", Path(__file__).resolve().parents[1] / "reviews.sqlite3"
-))
+_DEFAULT_DB = (
+    Path(tempfile.gettempdir()) / "reviews.sqlite3"
+    if os.environ.get("VERCEL")
+    else Path(__file__).resolve().parents[1] / "reviews.sqlite3"
+)
+DATABASE = Path(os.environ.get("INVENTORY_REVIEWS_DB", _DEFAULT_DB))
 
 
 def dataset_id(weeks, demand, lots):
@@ -23,6 +27,7 @@ def dataset_id(weeks, demand, lots):
 
 @contextmanager
 def database():
+    DATABASE.parent.mkdir(parents=True, exist_ok=True)
     with closing(sqlite3.connect(DATABASE)) as connection, connection:
         connection.execute("""
             CREATE TABLE IF NOT EXISTS reviews (

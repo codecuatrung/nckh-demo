@@ -1,5 +1,6 @@
 /** Shell ứng dụng Hệ thống Dự báo Nhu cầu và Hỗ trợ Nhập Vật tư Tiêu hao. */
 
+import { initAiChat } from "/js/ai-chat.js";
 import { apiGet, apiPatch, apiPost, apiPut, getToken, setToken } from "/js/api.js";
 import { renderAuditLogs, renderDatasetsManage, renderRoles, renderUsers } from "/js/pages-admin.js";
 import {
@@ -687,3 +688,19 @@ window.addEventListener("hashchange", () => {
 if (window.innerWidth < 992) shell.classList.add("lm-sidebar-collapsed");
 await Promise.all([loadMe(), loadMetaHealthAndProfile()]);
 await render();
+
+const aiChat = initAiChat({
+  getContext: () => ({
+    dataset: state.dataset,
+    datasetLabel:
+      state.dataset === "demo"
+        ? state.profile.defaultDatasetLabel
+        : state.datasetName || `Kỳ kho ${state.dataset.slice(0, 8)}`,
+    selectedItem: state.selected,
+    currentRoute: (location.hash.replace(/^#/, "") || "overview"),
+    configurations: state.configurations,
+  }),
+});
+
+window.addEventListener("hashchange", () => aiChat.refreshContext());
+itemSelect.addEventListener("change", () => aiChat.refreshContext());

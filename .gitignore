@@ -9,3 +9,8 @@ __pycache__/
 /native/*.so
 /tools/*/bin/
 /tools/*/obj/
+
+.vercel
+.env*
+
+!.env.example

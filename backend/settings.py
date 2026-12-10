@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -31,14 +32,21 @@ class AppSettings:
     cors_origins: tuple[str, ...] = field(default_factory=tuple)
     login_max_failures: int = 5
     login_lock_seconds: int = 300
+    gemini_api_key: str | None = None
+    gemini_model: str = "gemini-2.5-flash"
 
     @classmethod
     def from_env(cls) -> "AppSettings":
         db = os.environ.get("INVENTORY_APP_DB") or os.environ.get("INVENTORY_REVIEWS_DB")
+        default_db = (
+            Path(tempfile.gettempdir()) / "reviews.sqlite3"
+            if os.environ.get("VERCEL")
+            else ROOT / "reviews.sqlite3"
+        )
         origins = os.environ.get("INVENTORY_CORS_ORIGINS", "")
         return cls(
             environment=os.environ.get("INVENTORY_ENVIRONMENT", "Production"),
-            app_db=Path(db) if db else ROOT / "reviews.sqlite3",
+            app_db=Path(db) if db else default_db,
             auth_secret=os.environ.get("INVENTORY_AUTH_SECRET") or None,
             token_minutes=_int("INVENTORY_TOKEN_MINUTES", 480),
             admin_user=os.environ.get("INVENTORY_ADMIN_USER", "admin"),
@@ -49,6 +57,13 @@ class AppSettings:
             cors_origins=tuple(o.strip() for o in origins.split(",") if o.strip()),
             login_max_failures=_int("INVENTORY_LOGIN_MAX_FAILURES", 5),
             login_lock_seconds=_int("INVENTORY_LOGIN_LOCK_SECONDS", 300),
+            gemini_api_key=(
+                os.environ.get("GEMINI_API_KEY")
+                or os.environ.get("GOOGLE_API_KEY")
+                or None
+            ),
+            gemini_model=os.environ.get("INVENTORY_GEMINI_MODEL", "gemini-2.5-flash").strip()
+            or "gemini-2.5-flash",
         )
 
     @property
