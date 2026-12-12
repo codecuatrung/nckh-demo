@@ -55,6 +55,36 @@ const itemFilter = $("item-filter");
 const itemSelect = $("item-select");
 const statusBanner = $("status-banner");
 
+const NAV_COLLAPSED_KEY = "vattutieuhao.navCollapsed";
+const SIDEBAR_MINI_KEY = "vattutieuhao.sidebarMini";
+
+function loadCollapsedGroups() {
+  try {
+    const raw = localStorage.getItem(NAV_COLLAPSED_KEY);
+    if (raw) return new Set(JSON.parse(raw));
+  } catch {
+    // ignore storage errors
+  }
+  return new Set(["Dữ liệu", "Quản trị"]);
+}
+
+function saveCollapsedGroups(groups) {
+  try {
+    localStorage.setItem(NAV_COLLAPSED_KEY, JSON.stringify([...groups]));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+const normNavText = (s) =>
+  String(s || "")
+    .toLocaleLowerCase("vi")
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .replaceAll("đ", "d");
+
+const navSearch = $("nav-search");
+
 const state = {
   user: { username: "guest", displayName: "Khách", role: "viewer", roleName: "Người xem", permissions: [], authenticated: false },
   profile: {
@@ -69,7 +99,10 @@ const state = {
   overviewCache: null,
   requestId: 0,
   disposePage: null,
-  collapsedGroups: new Set(),
+  collapsedGroups: loadCollapsedGroups(),
+  activeRoute: "overview",
+  navFilter: "",
+  navBadges: { expiry: 0, orders: 0 },
 };
 
 const hasPermission = (p) => state.user.permissions.includes(p);
@@ -181,11 +214,26 @@ function setBanner(message = "", variant = "info", retryFn = null) {
 }
 
 function buildNav(activeRoute) {
+  state.activeRoute = activeRoute;
   navHost.replaceChildren();
+  const query = normNavText(state.navFilter.trim());
+  const isMiniDesktop = window.innerWidth >= 992 && shell.classList.contains("lm-sidebar-collapsed");
+  let firstMatch = null;
+
   for (const group of NAV_GROUPS) {
-    const visibleRoutes = group.routes.filter((r) => hasPermission(VIEWS[r].perm));
+    let visibleRoutes = group.routes.filter((r) => hasPermission(VIEWS[r].perm));
+    if (query) {
+      visibleRoutes = visibleRoutes.filter((r) => {
+        const hay = normNavText(`${VIEWS[r].title} ${VIEWS[r].desc} ${r} ${group.name}`);
+        return hay.includes(query);
+      });
+    }
     if (!visibleRoutes.length) continue;
-    const expanded = !state.collapsedGroups.has(group.name);
+    if (!firstMatch) firstMatch = visibleRoutes[0];
+
+    const containsActive = visibleRoutes.includes(activeRoute);
+    const expanded = isMiniDesktop || Boolean(query) || containsActive || !state.collapsedGroups.has(group.name);
+
     const groupBtn = el(
       "button",
       {
@@ -194,6 +242,7 @@ function buildNav(activeRoute) {
         onClick: () => {
           if (state.collapsedGroups.has(group.name)) state.collapsedGroups.delete(group.name);
           else state.collapsedGroups.add(group.name);
+          saveCollapsedGroups(state.collapsedGroups);
           buildNav(activeRoute);
         },
       },
@@ -202,25 +251,39 @@ function buildNav(activeRoute) {
       icon(expanded ? "bi-chevron-down" : "bi-chevron-right", "ms-auto")
     );
     navHost.append(groupBtn);
+
     if (expanded) {
       const children = el(
         "div",
         { className: "lm-nav-children" },
-        visibleRoutes.map((r) =>
-          el(
+        visibleRoutes.map((r) => {
+          let countBadge = null;
+          if (r === "expiry" && state.navBadges.expiry > 0) {
+            countBadge = el("span", { className: "lm-nav-badge lm-nav-badge-danger", title: `${state.navBadges.expiry} mã cần rà soát hạn dùng` }, String(state.navBadges.expiry));
+          } else if (r === "orders" && state.navBadges.orders > 0) {
+            countBadge = el("span", { className: "lm-nav-badge lm-nav-badge-info", title: `${state.navBadges.orders} mã đề xuất nhập kỳ này` }, String(state.navBadges.orders));
+          }
+          return el(
             "a",
             {
               href: `#${r}`,
+              title: VIEWS[r].title,
               className: `lm-nav-link${r === activeRoute ? " active" : ""}`,
             },
             icon(VIEWS[r].icon),
-            el("span", { className: "lm-nav-text" }, VIEWS[r].title)
-          )
-        )
+            el("span", { className: "lm-nav-text" }, VIEWS[r].title),
+            countBadge
+          );
+        })
       );
       navHost.append(children);
     }
   }
+
+  if (query && !firstMatch) {
+    navHost.append(el("div", { className: "px-3 py-2 small text-secondary" }, "Không tìm thấy chức năng phù hợp."));
+  }
+  return firstMatch;
 }
 
 function renderUserMenu() {
@@ -360,6 +423,12 @@ async function loadOverview() {
           state.datasetName = ov.datasetName;
           updateDatasetBadge();
         }
+        const items = ov.items || [];
+        state.navBadges = {
+          expiry: items.filter((i) => i.alerts > 0 || i.risk > 0 || i.riskLow > 0).length,
+          orders: items.filter((i) => (i.suggestedC || 0) > 0).length,
+        };
+        buildNav(state.activeRoute);
         updateAlertsBell(ov);
       })
       .catch(() => {
@@ -573,7 +642,50 @@ async function render() {
 
 // ----- Event listeners ---------------------------------------------------------------------
 $("sidebar-toggle").addEventListener("click", () => {
-  shell.classList.toggle("lm-sidebar-collapsed");
+  const collapsed = shell.classList.toggle("lm-sidebar-collapsed");
+  if (window.innerWidth >= 992) {
+    try {
+      localStorage.setItem(SIDEBAR_MINI_KEY, collapsed ? "1" : "0");
+    } catch {
+      // ignore
+    }
+    buildNav(state.activeRoute);
+  }
+});
+
+if (navSearch) {
+  navSearch.addEventListener("input", () => {
+    state.navFilter = navSearch.value;
+    buildNav(state.activeRoute);
+  });
+  navSearch.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      const first = buildNav(state.activeRoute);
+      if (first) {
+        location.hash = first;
+        navSearch.value = "";
+        state.navFilter = "";
+        navSearch.blur();
+      }
+    } else if (e.key === "Escape") {
+      navSearch.value = "";
+      state.navFilter = "";
+      buildNav(state.activeRoute);
+      navSearch.blur();
+    }
+  });
+}
+
+window.addEventListener("keydown", (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+    e.preventDefault();
+    if (shell.classList.contains("lm-sidebar-collapsed")) {
+      shell.classList.remove("lm-sidebar-collapsed");
+      buildNav(state.activeRoute);
+    }
+    navSearch?.focus();
+    navSearch?.select();
+  }
 });
 
 $("sidebar-backdrop")?.addEventListener("click", () => {
@@ -691,12 +803,28 @@ $("new-item-form").addEventListener("submit", async (e) => {
 });
 
 window.addEventListener("hashchange", () => {
-  if (window.innerWidth < 992) shell.classList.add("lm-sidebar-collapsed");
+  if (window.innerWidth < 992) {
+  shell.classList.add("lm-sidebar-collapsed");
+} else {
+  try {
+    if (localStorage.getItem(SIDEBAR_MINI_KEY) === "1") shell.classList.add("lm-sidebar-collapsed");
+  } catch {
+    // ignore
+  }
+}
   $("main").scrollTo(0, 0);
   render();
 });
 
-if (window.innerWidth < 992) shell.classList.add("lm-sidebar-collapsed");
+if (window.innerWidth < 992) {
+  shell.classList.add("lm-sidebar-collapsed");
+} else {
+  try {
+    if (localStorage.getItem(SIDEBAR_MINI_KEY) === "1") shell.classList.add("lm-sidebar-collapsed");
+  } catch {
+    // ignore
+  }
+}
 await Promise.all([loadMe(), loadMetaHealthAndProfile()]);
 await render();
 

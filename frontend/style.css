@@ -75,7 +75,85 @@ body {
 }
 
 .lm-shell.lm-sidebar-collapsed {
-  --lm-sidebar-width: 0px;
+  --lm-sidebar-width: 64px;
+}
+
+.lm-nav-search {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin: 0.65rem 0.65rem 0.1rem;
+  padding: 0.36rem 0.6rem;
+  border-radius: 0.45rem;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: #94a3b8;
+}
+
+.lm-nav-search:focus-within {
+  border-color: var(--ms-primary);
+  background: rgba(255, 255, 255, 0.11);
+}
+
+.lm-nav-search input {
+  width: 100%;
+  min-width: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: #f8fafc;
+  font-size: 0.8rem;
+}
+
+.lm-nav-search input::placeholder {
+  color: #94a3b8;
+}
+
+.lm-nav-badge {
+  margin-left: auto;
+  font-size: 0.68rem;
+  font-weight: 700;
+  line-height: 1;
+  padding: 0.22rem 0.45rem;
+  border-radius: 999px;
+  font-variant-numeric: tabular-nums;
+}
+
+.lm-nav-badge-danger {
+  background: #dc2626;
+  color: #fff;
+}
+
+.lm-nav-badge-info {
+  background: #0d9488;
+  color: #fff;
+}
+
+@media (min-width: 992px) {
+  .lm-shell.lm-sidebar-collapsed .lm-brand {
+    justify-content: center;
+    padding: 0.85rem 0.5rem;
+  }
+  .lm-shell.lm-sidebar-collapsed .lm-brand-info,
+  .lm-shell.lm-sidebar-collapsed .lm-nav-search,
+  .lm-shell.lm-sidebar-collapsed .lm-nav-group,
+  .lm-shell.lm-sidebar-collapsed .lm-nav-text,
+  .lm-shell.lm-sidebar-collapsed .lm-nav-badge,
+  .lm-shell.lm-sidebar-collapsed .lm-sidebar-foot {
+    display: none;
+  }
+  .lm-shell.lm-sidebar-collapsed .lm-nav {
+    padding: 0.65rem 0.4rem;
+    gap: 0.25rem;
+  }
+  .lm-shell.lm-sidebar-collapsed .lm-nav-children .lm-nav-link,
+  .lm-shell.lm-sidebar-collapsed .lm-nav-link {
+    justify-content: center;
+    padding: 0.62rem 0;
+  }
+  .lm-shell.lm-sidebar-collapsed .lm-nav-link i {
+    font-size: 1.12rem;
+  }
 }
 
 .lm-sidebar {
