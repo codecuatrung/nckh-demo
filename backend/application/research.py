@@ -11,7 +11,6 @@ from backend.application.exceptions import NotFound
 from backend.infrastructure.app_db import AppDatabase
 from backend.infrastructure.sqlserver import research_store
 
-
 def run_and_save(payload: EvaluationInput | SimulationInput, app_db: AppDatabase | None = None) -> dict:
     weeks, demand, _ = datasets.item_data(payload.dataset, payload.code, app_db)
     data_hash = datasets.storage_key(payload.dataset)
@@ -38,7 +37,6 @@ def run_and_save(payload: EvaluationInput | SimulationInput, app_db: AppDatabase
     if app_db is not None:
         return app_db.save_research_run(run_id, report)
     return {"id": run_id, **report}
-
 
 def get_run(run_id: str, app_db: AppDatabase | None = None) -> dict:
     saved = (

@@ -15,7 +15,6 @@ from data_pipeline.five_tables import build_sample_five_table_workbook
 
 MAX_EXCEL_BYTES = 10 * 1024 * 1024
 
-
 def build_router(prefix: str, *, include_in_schema: bool = True) -> APIRouter:
     router = APIRouter(prefix=prefix, tags=["Datasets"], include_in_schema=include_in_schema)
 

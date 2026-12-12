@@ -3,7 +3,6 @@ import streamlit as st
 
 from reports.csv_export import download_csv
 
-
 def render(lots, next_week, future_weeks, risks):
     st.subheader("Theo dõi hạn dùng theo lô")
     if lots:
@@ -23,7 +22,6 @@ def render(lots, next_week, future_weeks, risks):
         download_csv("Tải báo cáo lô", frame, "ton_kho.csv")
     else:
         st.info("Vật tư này chưa có lô tồn kho.")
-
 
 def render_stock(lots):
     st.header("Vật tư và lô")

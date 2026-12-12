@@ -12,7 +12,7 @@ Tài liệu này giúp lập trình viên mới hiểu nhanh kiến trúc dữ l
 | **Data Pipeline** | `data_pipeline/csv_import.py`, `data_pipeline/five_tables.py` | Kiểm tra chất lượng CSV 2 bảng (báo đúng dòng/cột/mã lỗi) & Excel 5 bảng chuẩn hóa (Phụ lục 2A) |
 | **ML & Inventory Core** | `forecasting/models.py`, `forecasting/evaluation.py`, `inventory/` | Random Forest tiền tính ma trận đặc trưng, kiểm định cuốn chiếu, mô phỏng A/B/C, cấp phát FEFO (C++ hoặc Python fallback) |
 | **Reporting** | `reports/research_export.py` | Xuất Excel Bảng 15.1–15.7 (có chống Formula Injection) và PDF tiếng Việt |
-| **Frontend SPA** | `frontend/` | Bootstrap 5 + ES Modules (`app.js`, `js/api.js`, `js/pages-*.js`, `js/ai-chat.js`) |
+| **Frontend SPA** | `frontend/` | Bootstrap 5 + ES Modules tách theo nghiệp vụ (`app.js`, `js/api.js`, `js/ui.js`, `js/ai-chat.js`, `js/chart-*.js`, `js/page-*.js`) |
 
 ## 2. Cách debug nhanh khi có sự cố
 

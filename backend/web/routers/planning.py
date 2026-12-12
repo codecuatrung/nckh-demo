@@ -21,7 +21,6 @@ from backend.web.deps import client_ip, get_app_db, require_permission
 from config import MIN_TEST_WEEKS
 from reports.research_export import build_order_pdf, build_research_excel
 
-
 def build_router(prefix: str, *, include_in_schema: bool = True) -> APIRouter:
     router = APIRouter(prefix=prefix, tags=["Planning"], include_in_schema=include_in_schema)
 

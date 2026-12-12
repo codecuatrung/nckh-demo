@@ -5,7 +5,6 @@ import json
 
 from backend.infrastructure.sqlserver.dataset_store import connect
 
-
 def get(run_id):
     with closing(connect()) as connection:
         row = connection.execute(
@@ -14,7 +13,6 @@ def get(run_id):
     if row is None:
         return None
     return {"id": run_id, "createdUtc": row[1].isoformat() + "Z", **json.loads(row[0])}
-
 
 def save(run_id, report):
     data = json.dumps(report, ensure_ascii=False, allow_nan=False)

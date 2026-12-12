@@ -172,3 +172,24 @@ export function itemLink(view, code, ...children) {
   const q = new URLSearchParams({ item: code });
   return el("a", { href: `#${view}?${q}`, className: "text-decoration-none fw-semibold" }, ...children);
 }
+
+export function downloadReportBtn(label, iconName, variant, onDownload) {
+  const btn = el(
+    "button",
+    { type: "button", className: `btn btn-sm btn-${variant}` },
+    icon(iconName, "me-1"),
+    label
+  );
+  btn.addEventListener("click", async () => {
+    btn.disabled = true;
+    try {
+      await onDownload();
+      toast(`Đã tải xuống: ${label}`);
+    } catch (err) {
+      toast(err.message, "danger");
+    } finally {
+      btn.disabled = false;
+    }
+  });
+  return btn;
+}

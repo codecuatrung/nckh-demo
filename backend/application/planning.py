@@ -42,7 +42,6 @@ _ANALYTICS_CACHE: dict[str, object] = {}
 _OVERVIEW_STATS = {"hits": 0, "misses": 0}
 _ANALYTICS_STATS = {"hits": 0, "misses": 0}
 
-
 @lru_cache(maxsize=256)
 def _cached_adaptive(demand_t: tuple, weeks_t: tuple, horizon: int, observed_weeks: int, initial_demand: float | None):
     return forecast_scenarios_adaptive(
@@ -50,13 +49,11 @@ def _cached_adaptive(demand_t: tuple, weeks_t: tuple, horizon: int, observed_wee
         observed_weeks=observed_weeks, initial_demand=initial_demand,
     )
 
-
 def invalidate_cache() -> None:
     with _CACHE_LOCK:
         _OVERVIEW_CACHE.clear()
         _ANALYTICS_CACHE.clear()
         _cached_adaptive.cache_clear()
-
 
 def cache_stats() -> dict:
     with _CACHE_LOCK:
@@ -76,7 +73,6 @@ def cache_stats() -> dict:
             },
         }
 
-
 def _analytics_cached(kind: str, key_parts: list, compute_fn):
     key = hashlib.sha256(json.dumps([kind, key_parts], sort_keys=True, default=str).encode()).hexdigest()
     with _CACHE_LOCK:
@@ -92,7 +88,6 @@ def _analytics_cached(kind: str, key_parts: list, compute_fn):
         _ANALYTICS_CACHE[key] = result
     return result
 
-
 def plan_scenarios(weeks, demand, lots, settings: Settings, *, lifecycle: dict | None = None) -> tuple[dict, list[date]]:
     start = weeks[-1] + WEEK
     expiry_horizon = max((ceil((lot.expiry - start) / WEEK) + 1 for lot in lots), default=1)
@@ -102,7 +97,6 @@ def plan_scenarios(weeks, demand, lots, settings: Settings, *, lifecycle: dict |
     scenarios = _cached_adaptive(tuple(demand), tuple(weeks), horizon, int(obs), init_d)
     dates = [start + i * WEEK for i in range(horizon)]
     return scenarios, dates
-
 
 def default_settings(
     lots,
@@ -146,13 +140,11 @@ def default_settings(
         pending=pending_list,
     )
 
-
 def save_persistent_settings(identifier: str, code: str, settings: Settings, app_db: AppDatabase) -> dict:
     datasets.item_data(identifier, code, app_db)
     saved = app_db.save_item_settings(identifier, code, settings.model_dump(mode="json"))
     invalidate_cache()
     return saved
-
 
 def _pending_lots(start: date, settings: Settings) -> list[tuple[date, Lot]]:
     out = []
@@ -161,7 +153,6 @@ def _pending_lots(start: date, settings: Settings) -> list[tuple[date, Lot]]:
         shelf = entry.shelf or settings.shelf
         out.append((arrival, Lot(f"CHO-VE-{idx}", entry.quantity, arrival + shelf * WEEK, settings.cost)))
     return out
-
 
 def suggestions(weeks, demand, lots, settings: Settings, *, lifecycle: dict | None = None):
     scenarios, dates = plan_scenarios(weeks, demand, lots, settings, lifecycle=lifecycle)
@@ -183,7 +174,6 @@ def suggestions(weeks, demand, lots, settings: Settings, *, lifecycle: dict | No
     }
     return quantities, dates[0], scenarios, dates
 
-
 def alert_tier_and_reason(remaining: int, risk_low, risk_base, risk_high, in_verified_window: bool) -> tuple[str, str]:
     if remaining <= 0:
         return "Quá hạn", "Lô đã hết hạn tại thời điểm đầu kỳ kế hoạch — cần cách ly, không cấp phát."
@@ -196,7 +186,6 @@ def alert_tier_and_reason(remaining: int, risk_low, risk_base, risk_high, in_ver
     if remaining <= NEAR_EXPIRY_DAYS:
         return "Trung bình", f"Lô cận hạn ({remaining} ngày còn lại), cần theo dõi ưu tiên xuất FEFO."
     return "Thấp", "Ước tính tiêu thụ hết trước hạn dùng ở cả 3 kịch bản nhu cầu."
-
 
 def _fefo_lot_trace(lots, dates, demand_forecast) -> dict[str, list[dict]]:
     stock = [replace(lot) for lot in lots]
@@ -222,13 +211,11 @@ def _fefo_lot_trace(lots, dates, demand_forecast) -> dict[str, list[dict]]:
             })
     return trace
 
-
 def _overview_cache_key(identifier: str, configurations: dict[str, Settings], app_db: AppDatabase | None) -> str:
     db_path = str(app_db.path) if app_db is not None else ""
     cfg_dump = {k: v.model_dump(mode="json") for k, v in sorted(configurations.items())}
     raw = json.dumps([identifier, db_path, cfg_dump], sort_keys=True)
     return hashlib.sha256(raw.encode()).hexdigest()
-
 
 def overview(identifier: str, configurations: dict[str, Settings], app_db: AppDatabase | None = None) -> dict:
     cache_key = _overview_cache_key(identifier, configurations, app_db)
@@ -319,7 +306,6 @@ def overview(identifier: str, configurations: dict[str, Settings], app_db: AppDa
             _OVERVIEW_CACHE.clear()
         _OVERVIEW_CACHE[cache_key] = result
     return result
-
 
 def item_detail(identifier: str, code: str, settings: Settings | None, app_db: AppDatabase | None = None) -> dict:
     weeks, all_demand, all_lots, lifecycle = datasets.get_dataset_with_lifecycle(identifier, app_db)
@@ -445,11 +431,9 @@ def item_detail(identifier: str, code: str, settings: Settings | None, app_db: A
         "explanation": explanation,
     }
 
-
 def review_history(identifier: str, code: str, app_db: AppDatabase | None = None) -> list[dict]:
     datasets.item_data(identifier, code, app_db)
     return review_store.history_records(datasets.storage_key(identifier), code)
-
 
 def save_review(identifier: str, code: str, settings: Settings, approved: int, note: str,
                 reviewer: str, app_db: AppDatabase | None = None) -> dict:
@@ -467,11 +451,9 @@ def save_review(identifier: str, code: str, settings: Settings, approved: int, n
                              reviewer=reviewer)
     return {"saved": True, "suggested": suggested, "approved": approved, "planningWeek": start}
 
-
 def check_periods(periods: int) -> None:
     if not MIN_TEST_WEEKS <= periods <= MAX_TEST_WEEKS:
         raise ValidationFailed(f"Số tuần kiểm định phải từ {MIN_TEST_WEEKS} đến {MAX_TEST_WEEKS}.")
-
 
 def _require_full_history(identifier: str, code: str, app_db: AppDatabase | None):
     weeks, all_demand, _, lifecycle = datasets.get_dataset_with_lifecycle(identifier, app_db)
@@ -485,7 +467,6 @@ def _require_full_history(identifier: str, code: str, app_db: AppDatabase | None
             "và tạm dùng dự báo thích ứng (khởi tạo / trung bình trượt)."
         )
     return weeks, all_demand[code]
-
 
 def evaluate(identifier: str, code: str, periods: int, *, tune: bool = False,
              app_db: AppDatabase | None = None) -> dict:
@@ -522,7 +503,6 @@ def evaluate(identifier: str, code: str, periods: int, *, tune: bool = False,
 
     return _analytics_cached("eval", [identifier, db_path, code, periods, tune, len(weeks)], _compute)
 
-
 def simulation(identifier: str, code: str, settings: Settings, periods: int, opening: int,
                app_db: AppDatabase | None = None):
     check_periods(periods)
@@ -540,7 +520,6 @@ def simulation(identifier: str, code: str, settings: Settings, periods: int, ope
         [identifier, db_path, code, periods, opening, settings.model_dump(mode="json")],
         _compute,
     )
-
 
 def sensitivity(identifier: str, code: str, settings: Settings, periods: int, opening: int,
                 app_db: AppDatabase | None = None) -> dict:

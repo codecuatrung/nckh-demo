@@ -23,10 +23,8 @@ DEMO = "demo"
 demo_data = demo()
 demo_id = dataset_id(*demo_data)
 
-
 def _use_sqlserver() -> bool:
     return bool(os.environ.get("INVENTORY_SQL_CONNECTION"))
-
 
 def access_store(operation, *args, **kwargs):
     try:
@@ -39,10 +37,8 @@ def access_store(operation, *args, **kwargs):
         logger.exception("SQL Server dataset operation failed")
         raise ServiceUnavailable("Kho dữ liệu SQL Server chưa sẵn sàng.") from error
 
-
 def storage_key(identifier: str) -> str:
     return demo_id if identifier == DEMO else identifier
-
 
 def get_metadata(identifier: str, app_db: AppDatabase | None = None) -> dict:
     meta: dict = {}
@@ -70,7 +66,6 @@ def get_metadata(identifier: str, app_db: AppDatabase | None = None) -> dict:
             meta["itemsMeta"] = items_meta
     return meta
 
-
 def _load_base(identifier: str, app_db: AppDatabase | None = None):
     if identifier == DEMO:
         weeks, demand, lots = demo_data
@@ -88,7 +83,6 @@ def _load_base(identifier: str, app_db: AppDatabase | None = None):
         if raw_row is not None:
             return read_csv_files(BytesIO(raw_row[0].encode()), BytesIO(raw_row[1].encode()))
     raise NotFound("Không tìm thấy bộ dữ liệu đã lưu.")
-
 
 def get_dataset_with_lifecycle(identifier: str, app_db: AppDatabase | None = None):
     """Trả về (weeks, demand, lots, lifecycle) đã ghép vật tư mới, lô bổ sung và giao dịch trực tiếp."""
@@ -166,11 +160,9 @@ def get_dataset_with_lifecycle(identifier: str, app_db: AppDatabase | None = Non
 
     return weeks, demand, lots, lifecycle
 
-
 def get_dataset(identifier: str, app_db: AppDatabase | None = None):
     weeks, demand, lots, _ = get_dataset_with_lifecycle(identifier, app_db)
     return weeks, demand, lots
-
 
 def item_name(identifier: str, code: str, app_db: AppDatabase | None = None) -> str:
     meta = get_metadata(identifier, app_db)
@@ -180,13 +172,11 @@ def item_name(identifier: str, code: str, app_db: AppDatabase | None = None) -> 
         return ITEMS.get(code, code)
     return code
 
-
 def item_data(identifier: str, code: str, app_db: AppDatabase | None = None):
     weeks, demand, lots = get_dataset(identifier, app_db)
     if code not in demand:
         raise NotFound("Không tìm thấy mã vật tư.")
     return weeks, demand[code], lots[code]
-
 
 def add_custom_item(identifier: str, payload: dict, app_db: AppDatabase) -> dict:
     code = payload["code"].strip().upper()
@@ -220,7 +210,6 @@ def add_custom_item(identifier: str, payload: dict, app_db: AppDatabase) -> dict
         )
     return item
 
-
 def add_custom_lot(identifier: str, code: str, *, lot_code: str, quantity: int, expiry: str,
                    cost: float, app_db: AppDatabase) -> dict:
     item_data(identifier, code, app_db)
@@ -231,7 +220,6 @@ def add_custom_lot(identifier: str, code: str, *, lot_code: str, quantity: int, 
     return app_db.upsert_custom_lot(
         identifier, code=code, lot_code=lot_code.strip(), quantity=quantity, expiry=expiry, cost=cost
     )
-
 
 def update_custom_item(identifier: str, code: str, payload: dict, app_db: AppDatabase) -> dict:
     existing = app_db.get_custom_item(identifier, code)
@@ -253,20 +241,17 @@ def update_custom_item(identifier: str, code: str, payload: dict, app_db: AppDat
         initial_demand=float(payload["initialDemand"]) if payload.get("initialDemand") is not None else existing["initial_demand"],
     )
 
-
 def delete_custom_item(identifier: str, code: str, app_db: AppDatabase) -> None:
     if not app_db.delete_custom_item(identifier, code):
         raise ValidationFailed(
             f"Không thể xóa mã '{code}' thuộc bộ dữ liệu gốc (chỉ xóa được vật tư mới thêm trực tiếp trên web)."
         )
 
-
 def delete_custom_lot(identifier: str, code: str, lot_code: str, app_db: AppDatabase) -> None:
     if not app_db.delete_custom_lot(identifier, code, lot_code):
         raise ValidationFailed(
             f"Chỉ xóa được lô nhập bổ sung trực tiếp trên web; lô '{lot_code}' thuộc ảnh chụp dữ liệu gốc."
         )
-
 
 def record_transaction(identifier: str, code: str, *, lot_code: str, tx_date: str, tx_type: str,
                        quantity: int, note: str, username: str, app_db: AppDatabase) -> dict:
@@ -288,7 +273,6 @@ def record_transaction(identifier: str, code: str, *, lot_code: str, tx_date: st
         tx_type=tx_type, quantity=quantity, note=note.strip(), username=username,
     )
 
-
 def catalog(app_db: AppDatabase | None = None) -> list[dict]:
     if _use_sqlserver():
         return access_store(dataset_store.catalog)
@@ -296,13 +280,11 @@ def catalog(app_db: AppDatabase | None = None) -> list[dict]:
         return app_db.dataset_catalog()
     return []
 
-
 def parse_upload(demand_csv: str, lots_csv: str):
     try:
         return read_csv_files(BytesIO(demand_csv.encode()), BytesIO(lots_csv.encode()))
     except (ValueError, TypeError, AttributeError, OverflowError) as error:
         raise ValidationFailed(f"CSV không hợp lệ. {error}") from error
-
 
 def create(demand_csv: str, lots_csv: str, app_db: AppDatabase | None = None, *,
            metadata: dict | None = None, name: str | None = None) -> dict:
@@ -321,14 +303,12 @@ def create(demand_csv: str, lots_csv: str, app_db: AppDatabase | None = None, *,
         )
     return {"id": identifier, "name": meta.get("name"), "items": len(demand), "weeks": len(weeks), "metadata": meta}
 
-
 def create_from_five_tables(content: bytes, app_db: AppDatabase | None = None, *, name: str | None = None) -> dict:
     try:
         parsed = parse_five_table_excel(content)
     except ValueError as error:
         raise ValidationFailed(str(error)) from error
     return create(parsed["demandCsv"], parsed["lotsCsv"], app_db=app_db, metadata=parsed["metadata"], name=name)
-
 
 def source(identifier: str, app_db: AppDatabase | None = None) -> dict:
     if _use_sqlserver():
@@ -347,7 +327,6 @@ def source(identifier: str, app_db: AppDatabase | None = None) -> dict:
             "edits": app_db.dataset_edits(identifier),
         }
     raise NotFound("Không tìm thấy bộ dữ liệu.")
-
 
 def edit(identifier: str, demand_csv: str, lots_csv: str, note: str, editor: str,
          app_db: AppDatabase | None = None) -> dict:

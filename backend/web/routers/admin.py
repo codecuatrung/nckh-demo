@@ -21,11 +21,9 @@ from backend.web.deps import (
 
 router = APIRouter(prefix="/api/v1", tags=["Admin"])
 
-
 @router.get("/roles")
 def get_roles(_: Principal = Depends(require_permission("roles.view"))):
     return permissions.catalog()
-
 
 @router.get("/users")
 def list_users(
@@ -33,7 +31,6 @@ def list_users(
     auth: AuthService = Depends(get_auth_service),
 ):
     return {"items": auth.list_users()}
-
 
 @router.post("/users", status_code=201)
 def create_user(
@@ -46,7 +43,6 @@ def create_user(
         actor, payload.username, payload.displayName, payload.role, payload.password,
         ip=client_ip(request),
     )
-
 
 @router.patch("/users/{username}")
 def update_user(
@@ -61,7 +57,6 @@ def update_user(
         is_active=payload.isActive, ip=client_ip(request),
     )
 
-
 @router.post("/users/{username}/reset-password")
 def reset_password(
     username: str,
@@ -72,7 +67,6 @@ def reset_password(
 ):
     auth.reset_password(actor, username, payload.newPassword, ip=client_ip(request))
     return {"reset": True}
-
 
 @router.get("/audit-logs")
 def get_audit_logs(

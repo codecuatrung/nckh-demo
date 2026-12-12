@@ -29,11 +29,9 @@ DEFAULT_PROFILE = {
     "defaultDatasetLabel": "Kho chuẩn · Chu kỳ 2026",
 }
 
-
 @router.get("/health/live")
 def health_live():
     return {"status": "Healthy", "timestamp": datetime.now(timezone.utc).isoformat()}
-
 
 @router.get("/health/ready")
 def health_ready(request: Request, db: AppDatabase = Depends(get_app_db)):
@@ -59,7 +57,6 @@ def health_ready(request: Request, db: AppDatabase = Depends(get_app_db)):
         content={"status": "Healthy" if healthy else "Unhealthy", "checks": checks},
     )
 
-
 @router.get("/api/v1/meta")
 def meta(request: Request):
     settings = request.app.state.settings
@@ -72,12 +69,10 @@ def meta(request: Request):
         "serverUtc": datetime.now(timezone.utc).isoformat(),
     }
 
-
 @router.get("/api/v1/system/profile")
 def get_profile(db: AppDatabase = Depends(get_app_db)):
     stored = db.get_system_settings()
     return {**DEFAULT_PROFILE, **{k: stored[k] for k in DEFAULT_PROFILE if k in stored}}
-
 
 @router.put("/api/v1/system/profile")
 def update_profile(
@@ -96,7 +91,6 @@ def update_profile(
         ip=client_ip(request),
     )
     return {**DEFAULT_PROFILE, **{k: saved[k] for k in DEFAULT_PROFILE if k in saved}}
-
 
 @router.get("/api/v1/system/diagnostics")
 def system_diagnostics(
@@ -130,7 +124,6 @@ def system_diagnostics(
             "corsOriginCount": len(settings.cors_origins),
         },
     }
-
 
 @router.get("/api/v1/system/backup")
 def download_backup(

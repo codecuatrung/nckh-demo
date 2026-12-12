@@ -11,13 +11,11 @@ import numpy as np
 from config import WEEK
 from inventory.stock import Lot
 
-
 def _decode_csv(file, label: str) -> str:
     try:
         return file.getvalue().decode("utf-8-sig")
     except UnicodeDecodeError as error:
         raise ValueError(f"{label}: không đọc được mã hóa UTF-8 ({error}).") from error
-
 
 def _parse_rows(file, columns: tuple[str, ...], label: str) -> list[tuple[int, dict[str, str]]]:
     reader = csv.DictReader(StringIO(_decode_csv(file, label)))
@@ -32,7 +30,6 @@ def _parse_rows(file, columns: tuple[str, ...], label: str) -> list[tuple[int, d
             continue
         rows.append((line_no, cleaned))
     return rows
-
 
 def read_csv_files(history_file, lots_file):
     series: dict[str, dict[date, int]] = {}

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-
 @dataclass(frozen=True)
 class Screen:
     key: str
@@ -12,7 +11,6 @@ class Screen:
     group: str
     icon: str
     route: str | None = None
-
 
 # Màn hình xem (có route trên giao diện) và quyền thao tác (không có route).
 SCREENS: tuple[Screen, ...] = (
@@ -57,14 +55,11 @@ ROLES: dict[str, dict] = {
     },
 }
 
-
 def permissions_for(role: str) -> frozenset[str]:
     return ROLES.get(role, {"permissions": frozenset()})["permissions"]
 
-
 def is_valid_role(role: str) -> bool:
     return role in ROLES
-
 
 def catalog() -> dict:
     return {

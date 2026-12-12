@@ -17,7 +17,6 @@ from forecasting.models import (
     residual_quantiles,
 )
 
-
 def classify_demand_profile(series) -> dict:
     """Phân loại nhu cầu theo Syntetos–Boylan (ADI & CV²) và thống kê mô tả cho Bảng 15.1."""
     raw = np.asarray(series, dtype=float)
@@ -53,7 +52,6 @@ def classify_demand_profile(series) -> dict:
         "demandGroup": group,
     }
 
-
 def backtest(history, weeks, periods, *, params: dict | None = None, include_scenarios: bool = False):
     n = len(history)
     if periods <= 0 or n <= periods:
@@ -86,7 +84,6 @@ def backtest(history, weeks, periods, *, params: dict | None = None, include_sce
         rows.append(row)
     return rows
 
-
 def metrics(rows):
     if not rows:
         return [
@@ -107,13 +104,11 @@ def metrics(rows):
         for error in [np.array([row[model] for row in rows], dtype=float) - actual]
     ]
 
-
 def scenario_coverage(rows) -> float | None:
     if not rows or "Kịch bản thấp" not in rows[0]:
         return None
     inside = sum(1 for r in rows if r["Kịch bản thấp"] <= r["Thực tế"] <= r["Kịch bản cao"])
     return round(100.0 * inside / len(rows), 1)
-
 
 def subgroup_metrics(rows, baseline_model: str) -> list[dict]:
     """Tách hiệu năng WAPE giữa tuần thường và tuần lễ/Tết (Bảng 15.4, cảnh báo chênh lệch > 10 điểm %)."""
@@ -156,7 +151,6 @@ def subgroup_metrics(rows, baseline_model: str) -> list[dict]:
             "Nhận xét": note,
         })
     return out
-
 
 def bootstrap_mae_difference(rows, baseline=None):
     if not rows:

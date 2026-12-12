@@ -17,7 +17,6 @@ from data_pipeline.csv_import import read_csv_files
 from inventory import reviews as review_store
 from reports.research_export import _safe_excel_cell
 
-
 class SecurityAndObservabilityTests(TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())

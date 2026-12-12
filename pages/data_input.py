@@ -1,7 +1,6 @@
-﻿import streamlit as st
+import streamlit as st
 
 from data_pipeline.csv_import import read_csv_files
-
 
 def render():
     st.header("Dữ liệu đầu vào")

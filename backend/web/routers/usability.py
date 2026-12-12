@@ -12,14 +12,12 @@ from backend.web.deps import client_ip, get_app_db, optional_principal
 
 router = APIRouter(prefix="/api/v1/usability", tags=["Usability & SUS"])
 
-
 @router.get("/kit")
 def get_kit(dataset: str = "demo", db: AppDatabase = Depends(get_app_db)):
     return {
         "scenarios": usability.build_scenarios(dataset, db, include_answers=False),
         "susQuestions": list(usability.SUS_QUESTIONS),
     }
-
 
 @router.post("/submissions", status_code=201)
 def submit_evaluation(
@@ -54,7 +52,6 @@ def submit_evaluation(
         ip=client_ip(request),
     )
     return {"session": session, "summary": usability.summary_table_15_7(db)}
-
 
 @router.get("/summary")
 def get_summary(db: AppDatabase = Depends(get_app_db)):

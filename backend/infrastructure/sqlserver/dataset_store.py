@@ -11,21 +11,17 @@ DEFAULT_CONNECTION = (
     "Trusted_Connection=yes;TrustServerCertificate=yes;Connection Timeout=5;"
 )
 
-
 def connection_string():
     return os.environ.get("INVENTORY_SQL_CONNECTION", DEFAULT_CONNECTION)
-
 
 def connect():
     import pyodbc
 
     return pyodbc.connect(connection_string(), timeout=5)
 
-
 def ping():
     with closing(connect()) as connection:
         connection.execute("SELECT 1").fetchone()
-
 
 def save(identifier, demand, lots, item_count, week_count, *, source=None, editor=None, note=None):
     with closing(connect()) as connection:
@@ -44,7 +40,6 @@ def save(identifier, demand, lots, item_count, week_count, *, source=None, edito
             )
         connection.commit()
 
-
 def raw(identifier):
     with closing(connect()) as connection:
         row = connection.execute(
@@ -52,13 +47,11 @@ def raw(identifier):
         ).fetchone()
     return tuple(row) if row is not None else None
 
-
 def load(identifier):
     source = raw(identifier)
     if source is None:
         return None
     return read_csv_files(*(BytesIO(csv.encode()) for csv in source))
-
 
 def edits(identifier):
     with closing(connect()) as connection:
@@ -69,7 +62,6 @@ def edits(identifier):
         ).fetchall()
     return [{"source": r[0], "result": r[1], "editor": r[2], "note": r[3], "created": r[4]}
             for r in rows]
-
 
 def catalog():
     with closing(connect()) as connection:

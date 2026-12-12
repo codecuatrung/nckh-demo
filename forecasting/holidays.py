@@ -34,7 +34,6 @@ HUNG_KINGS_DAY: dict[int, date] = {
     2030: date(2030, 4, 12),
 }
 
-
 def holidays_for_year(year: int) -> set[date]:
     days = {
         date(year, 1, 1),   # Tết Dương lịch
@@ -53,15 +52,12 @@ def holidays_for_year(year: int) -> set[date]:
         days.add(hung)
     return days
 
-
 _CACHE: dict[int, set[date]] = {}
-
 
 def is_holiday(day: date) -> bool:
     if day.year not in _CACHE:
         _CACHE[day.year] = holidays_for_year(day.year)
     return day in _CACHE[day.year]
-
 
 def week_calendar_info(monday: date) -> tuple[int, int]:
     """Trả về (working_days, is_holiday_week) cho tuần bắt đầu từ thứ Hai."""

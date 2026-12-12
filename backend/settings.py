@@ -10,13 +10,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 VERSION = "2.0.0"
 
-
 def _int(name: str, default: int) -> int:
     try:
         return int(os.environ.get(name, default))
     except ValueError:
         return default
-
 
 @dataclass(frozen=True)
 class AppSettings:

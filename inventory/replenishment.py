@@ -3,13 +3,11 @@ from math import ceil
 from config import WEEK
 from inventory.stock import Lot, project
 
-
 def _apply_moq(order: int, pack: int, moq: int) -> int:
     if order <= 0 or moq <= 0:
         return order
     min_packs = ceil(moq / pack) * pack
     return max(order, min_packs)
-
 
 def purchase(policy, lots, pending, week, predictions, mean, lead, pack, reserve, shelf, target, cost, moq=0):
     window = lead + 1

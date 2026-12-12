@@ -1,4 +1,4 @@
-﻿import streamlit as st
+import streamlit as st
 
 from config import APP_SHORT_TITLE, APP_TITLE
 from dashboard import planning_forecast

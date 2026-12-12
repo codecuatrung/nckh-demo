@@ -21,7 +21,6 @@ SUS_QUESTIONS: tuple[dict, ...] = (
     {"index": 10, "polarity": "negative", "text": "Tôi phải học rất nhiều thứ trước khi có thể bắt đầu sử dụng hệ thống này."},
 )
 
-
 def compute_sus_score(answers: list[int]) -> float:
     if len(answers) != 10 or any(not (1 <= int(a) <= 5) for a in answers):
         raise ValidationFailed("Phiếu SUS cần đủ 10 câu chấm điểm từ 1 đến 5.")
@@ -29,7 +28,6 @@ def compute_sus_score(answers: list[int]) -> float:
     for idx, val in enumerate(answers, start=1):
         total += (val - 1) if idx % 2 == 1 else (5 - val)
     return round(total * 2.5, 1)
-
 
 def sus_rating(score: float) -> str:
     if score >= 85:
@@ -41,7 +39,6 @@ def sus_rating(score: float) -> str:
     if score >= 50:
         return "Cần cải thiện thêm"
     return "Chưa đạt khả dụng"
-
 
 def build_scenarios(identifier: str, app_db: AppDatabase | None = None, *, include_answers: bool = False) -> list[dict]:
     """Sinh 5 tình huống chuẩn hóa từ dữ liệu kho hiện tại (Mục 14.10 & Phụ lục 2B)."""
@@ -142,7 +139,6 @@ def build_scenarios(identifier: str, app_db: AppDatabase | None = None, *, inclu
         for sc in raw_scenarios
     ]
 
-
 def submit_session(
     *,
     participant_code: str,
@@ -192,7 +188,6 @@ def submit_session(
         open_confusing=open_confusing.strip(),
         open_suggestions=open_suggestions.strip(),
     )
-
 
 def summary_table_15_7(app_db: AppDatabase) -> dict:
     """Tổng hợp Bảng 15.7 (Điểm SUS, thời gian rà soát, lỗi diễn giải, ý kiến định tính)."""

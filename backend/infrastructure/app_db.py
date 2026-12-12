@@ -132,10 +132,8 @@ MIGRATIONS: tuple[str, ...] = (
     """,
 )
 
-
 def utcnow() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
-
 
 class AppDatabase:
     def __init__(self, path: Path):

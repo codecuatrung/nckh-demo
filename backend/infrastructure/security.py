@@ -14,20 +14,16 @@ import time
 PBKDF2_ITERATIONS = 310_000
 _MAX_TRACKED_KEYS = 10_000
 
-
 def _b64(data: bytes) -> str:
     return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
 
-
 def _unb64(text: str) -> bytes:
     return base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
-
 
 def hash_password(password: str, *, iterations: int = PBKDF2_ITERATIONS) -> str:
     salt = secrets.token_bytes(16)
     digest = hashlib.pbkdf2_hmac("sha256", password.encode(), salt, iterations)
     return f"pbkdf2_sha256${iterations}${_b64(salt)}${_b64(digest)}"
-
 
 def verify_password(password: str, encoded: str) -> bool:
     try:
@@ -42,10 +38,8 @@ def verify_password(password: str, encoded: str) -> bool:
         return False
     return hmac.compare_digest(digest, _unb64(expected))
 
-
 # Dùng khi tài khoản không tồn tại để thời gian phản hồi tương đương (chống dò tài khoản).
 DUMMY_HASH = hash_password(secrets.token_urlsafe(16), iterations=PBKDF2_ITERATIONS)
-
 
 class TokenService:
     def __init__(self, secret: str, minutes: int):
@@ -99,7 +93,6 @@ class TokenService:
             return None
         return claims
 
-
 class LoginThrottle:
     """Khóa tạm theo (tài khoản, IP) sau nhiều lần đăng nhập sai liên tiếp (an toàn đa luồng)."""
 
@@ -141,7 +134,6 @@ class LoginThrottle:
     def reset(self, key: tuple[str, str]) -> None:
         with self._lock:
             self._failures.pop(key, None)
-
 
 class RateLimiter:
     """Giới hạn tần suất dạng cửa sổ trượt theo khóa (IP / tài khoản), an toàn đa luồng."""

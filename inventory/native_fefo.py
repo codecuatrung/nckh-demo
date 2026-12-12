@@ -2,7 +2,6 @@ import ctypes
 import sys
 from pathlib import Path
 
-
 def load_allocator():
     filenames = {"win32": "medstock_fefo.dll", "darwin": "libmedstock_fefo.dylib"}
     path = Path(__file__).resolve().parents[1] / "native" / filenames.get(sys.platform, "libmedstock_fefo.so")
@@ -13,9 +12,7 @@ def load_allocator():
     allocator.restype = ctypes.c_int64
     return allocator
 
-
 allocate = load_allocator()
-
 
 def allocate_stock(lots, demand):
     limit = 2**63 - 1

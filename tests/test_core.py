@@ -8,7 +8,6 @@ from demo_data.sample import demo
 from forecasting.evaluation import backtest, metrics
 from inventory.stock import Lot, advance
 
-
 class CoreTests(TestCase):
     def test_fefo_excludes_expired_lots(self):
         today = date(2026, 12, 7)
@@ -20,13 +19,11 @@ class CoreTests(TestCase):
         assert waste == [expired]
         assert short == 0
 
-
     def test_csv_import_rejects_duplicate_week(self):
         history = BytesIO(b"week,item,demand\n2026-01-05,A,2\n2026-01-05,A,3\n")
         lots = BytesIO(b"item,lot,quantity,expiry,unit_cost\n")
         with self.assertRaisesRegex(ValueError, "tuần trùng"):
             read_csv_files(history, lots)
-
 
     def test_latest_actual_does_not_change_its_forecast(self):
         weeks, demand, _ = demo()

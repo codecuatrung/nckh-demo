@@ -13,7 +13,6 @@ from backend.application.users import Principal
 from backend.infrastructure.app_db import AppDatabase
 from backend.web.deps import client_ip, get_app_db, optional_principal
 
-
 def build_router(prefix: str, *, include_in_schema: bool = True) -> APIRouter:
     router = APIRouter(prefix=prefix, tags=["Research"], include_in_schema=include_in_schema)
 

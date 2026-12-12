@@ -20,7 +20,6 @@ from forecasting.models import compute_permutation_importance, tune_hyperparamet
 from inventory.simulation import simulation_details
 from inventory.stock import Lot
 
-
 def describe_run(payload, dataset_hash, weeks):
     start = len(weeks) - payload.periods
     specification = {
@@ -39,7 +38,6 @@ def describe_run(payload, dataset_hash, weeks):
     }
     encoded = json.dumps(specification, sort_keys=True, ensure_ascii=False).encode("utf-8")
     return sha256(encoded).hexdigest(), specification
-
 
 def evaluation_report(weeks, demand, periods, *, tune: bool = False):
     split = len(weeks) - periods
@@ -65,7 +63,6 @@ def evaluation_report(weeks, demand, periods, *, tune: bool = False):
         "tuning": tuning,
         "comparison": {"blockWeeks": 4, "bootstrapSamples": 2000, "seed": 42, "intervalLevel": 0.95},
     }
-
 
 def simulation_report(weeks, demand, periods, opening, settings):
     stock = [Lot("OPEN", opening, weeks[-periods] + settings.shelf * WEEK, settings.cost)]

@@ -38,12 +38,10 @@ _APP_CSP = (
     "frame-ancestors 'none'"
 )
 
-
 def _sanitize_request_id(raw: str | None) -> str:
     if raw and _SAFE_REQUEST_ID.match(raw.strip()):
         return raw.strip()
     return uuid.uuid4().hex[:12]
-
 
 def _apply_security_headers(response, path: str, rid: str, duration_ms: float | None = None) -> None:
     response.headers["X-Request-Id"] = rid
@@ -58,7 +56,6 @@ def _apply_security_headers(response, path: str, rid: str, duration_ms: float | 
         response.headers.setdefault("Content-Security-Policy", _APP_CSP)
     if path.startswith(_NO_STORE_PREFIXES):
         response.headers["Cache-Control"] = "no-store"
-
 
 def problem(status: int, title: str, detail: str, instance: str, *, extra: dict | None = None) -> JSONResponse:
     rid = request_id.get() or uuid.uuid4().hex[:12]
@@ -76,7 +73,6 @@ def problem(status: int, title: str, detail: str, instance: str, *, extra: dict 
     if status == 401:
         headers["WWW-Authenticate"] = "Bearer"
     return JSONResponse(status_code=status, content=body, media_type="application/problem+json", headers=headers)
-
 
 def register_handlers(app: FastAPI) -> None:
     @app.middleware("http")

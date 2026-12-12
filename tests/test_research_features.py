@@ -18,7 +18,6 @@ from forecasting.holidays import week_calendar_info
 from forecasting.models import FEATURE_NAMES, MODELS
 from inventory import reviews as review_store
 
-
 class ResearchFeaturesTests(TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())

@@ -16,7 +16,6 @@ from backend.web.middleware import register_handlers
 from backend.web.routers import admin, ai, auth, datasets, planning, research, system, usability
 from config import APP_TITLE
 
-
 def create_app(settings: AppSettings | None = None) -> FastAPI:
     settings = settings or AppSettings.from_env()
     configure_logging(json_output=not settings.is_development)

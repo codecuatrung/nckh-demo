@@ -7,7 +7,6 @@ from inventory.stock import Lot
 
 ITEMS = {"VT01": "Bơm tiêm 5 ml", "VT02": "Kim tiêm", "VT03": "Dây truyền dịch", "VT04": "Găng khám"}
 
-
 def demo():
     rng = Random(42)
     end = date(2026, 11, 30)

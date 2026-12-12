@@ -51,10 +51,8 @@ TUNING_GRID = [
     for mf in (0.5, 1.0)
 ]
 
-
 def _lag(history, k: int) -> float:
     return float(history[-k]) if len(history) >= k else float(history[0])
-
 
 def features(history, week) -> list[float]:
     w4 = history[-4:]
@@ -79,13 +77,11 @@ def features(history, week) -> list[float]:
         float(is_holiday_week),
     ]
 
-
 def _training_matrix(history, weeks):
     start = min(12, max(1, len(history) - 4))
     x = [features(history[:i], weeks[i]) for i in range(start, len(history))]
     y = list(history[start:])
     return x, y
-
 
 def _build_rf(cfg: dict) -> RandomForestRegressor:
     return RandomForestRegressor(
@@ -97,12 +93,10 @@ def _build_rf(cfg: dict) -> RandomForestRegressor:
         n_jobs=1,
     )
 
-
 def fit(history, weeks, params: dict | None = None):
     cfg = {**DEFAULT_RF_PARAMS, **(params or {})}
     x, y = _training_matrix(history, weeks)
     return _build_rf(cfg).fit(x, y)
-
 
 def forecast(history, weeks, horizon, model=None, params: dict | None = None) -> list[float]:
     model = fit(history, weeks, params=params) if model is None else model
@@ -111,7 +105,6 @@ def forecast(history, weeks, horizon, model=None, params: dict | None = None) ->
         feat = features(values, weeks[-1] + step * WEEK)
         values.append(max(0.0, float(model.predict([feat])[0])))
     return values[-horizon:]
-
 
 def baselines(history) -> list[float]:
     naive = float(history[-1])
@@ -129,7 +122,6 @@ def baselines(history) -> list[float]:
             gap += 1
     croston = 0.9 * size / interval if interval else 0.0
     return [naive, ma4, level, croston]
-
 
 def residual_quantiles(history, weeks, params: dict | None = None) -> tuple[float, float]:
     """Ước lượng phân vị sai số thực nghiệm (q10, q90) trên các điểm gốc cuốn chiếu trong tập huấn luyện."""
@@ -156,7 +148,6 @@ def residual_quantiles(history, weeks, params: dict | None = None) -> tuple[floa
     q_low, q_high = np.quantile(residuals, [0.10, 0.90])
     return float(min(0.0, q_low)), float(max(0.0, q_high))
 
-
 def forecast_scenarios(history, weeks, horizon, params: dict | None = None) -> dict:
     """Dự báo điểm (cơ sở) cùng kịch bản thấp/cao từ phân vị sai số lịch sử (không phải xác suất hiệu chỉnh)."""
     base = forecast(history, weeks, horizon, params=params)
@@ -171,7 +162,6 @@ def forecast_scenarios(history, weeks, horizon, params: dict | None = None) -> d
         "forecastMode": "random-forest",
         "forecastModeLabel": "Random Forest (đủ ≥ 52 tuần)",
     }
-
 
 def forecast_scenarios_adaptive(
     history,
@@ -225,7 +215,6 @@ def forecast_scenarios_adaptive(
         "forecastModeLabel": f"Đang tích lũy ({obs}/52 tuần · San bằng mũ & TB 4 tuần)",
     }
 
-
 def tune_hyperparameters(history, weeks, *, validation_origins: int = 8) -> dict:
     """Chọn siêu tham số Random Forest theo MAE cuốn chiếu hoàn toàn trong tập huấn luyện (Mục 14.9)."""
     n = len(history)
@@ -261,7 +250,6 @@ def tune_hyperparameters(history, weeks, *, validation_origins: int = 8) -> dict
         "origins": origins,
         "candidates": len(TUNING_GRID),
     }
-
 
 def compute_permutation_importance(history, weeks, periods: int, params: dict | None = None) -> list[dict]:
     """Tính mức quan trọng biến theo hoán vị trên giai đoạn kiểm tra (Mục 14.10 — chỉ mô tả hành vi mô hình)."""

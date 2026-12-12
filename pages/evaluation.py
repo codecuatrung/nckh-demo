@@ -5,7 +5,6 @@ from dashboard import run_backtest, test_periods
 from forecasting.evaluation import bootstrap_mae_difference, metrics
 from reports.csv_export import download_csv
 
-
 def render(demand, weeks):
     periods = test_periods()
     results = run_backtest(demand, weeks, periods)

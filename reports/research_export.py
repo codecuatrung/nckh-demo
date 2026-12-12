@@ -32,16 +32,13 @@ THIN_BORDER = Border(
     bottom=Side(style="thin", color="D7E3D9"),
 )
 
-
 _FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
-
 
 def _safe_excel_cell(value):
     """Chống Spreadsheet Formula Injection cho chuỗi nhập từ người dùng nhưng giữ nguyên số."""
     if isinstance(value, str) and value and value[0] in _FORMULA_PREFIXES:
         return "'" + value
     return value
-
 
 def _write_sheet(wb: openpyxl.Workbook, title: str, heading: str, headers: list[str], rows: list[list]) -> None:
     ws = wb.create_sheet(title)
@@ -62,7 +59,6 @@ def _write_sheet(wb: openpyxl.Workbook, title: str, heading: str, headers: list[
     for col in ws.columns:
         width = max(len(str(cell.value or "")) for cell in col[2:]) if len(col) > 2 else 14
         ws.column_dimensions[col[0].column_letter].width = min(42, max(12, width + 3))
-
 
 def build_research_excel(
     identifier: str,
@@ -228,7 +224,6 @@ def build_research_excel(
     wb.save(buf)
     return buf.getvalue()
 
-
 def _register_vn_font() -> tuple[str, str]:
     candidates = [
         (Path("C:/Windows/Fonts/arial.ttf"), Path("C:/Windows/Fonts/arialbd.ttf"), "VNArial"),
@@ -243,7 +238,6 @@ def _register_vn_font() -> tuple[str, str]:
                     pdfmetrics.registerFont(TTFont(name + "-Bold", str(bold)))
             return name, (name + "-Bold" if bold.is_file() else name)
     return "Helvetica", "Helvetica-Bold"
-
 
 def build_order_pdf(
     identifier: str,

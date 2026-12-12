@@ -5,7 +5,6 @@ from inventory.replenishment import purchase
 from inventory.reviews import history, save_review
 from reports.csv_export import download_csv
 
-
 def render(dataset, item, lots, next_week, predictions, demand, lead, pack, reserve, shelf, target, cost):
     st.subheader("Đề xuất lượng đặt tuần tới")
     recommendations = st.columns(3)

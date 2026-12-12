@@ -13,7 +13,6 @@ from backend.app import create_app
 from backend.settings import AppSettings
 from inventory import reviews as review_store
 
-
 class ApiIntegrationTests(TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())

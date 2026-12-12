@@ -6,7 +6,6 @@ from inventory.stock import project
 from pages.settings import defaults
 from reports.csv_export import download_csv
 
-
 def render(weeks, demand, lots, parameters, names):
     rows = []
     for item, history in demand.items():

@@ -34,7 +34,6 @@ DEFAULT_SUGGESTIONS = [
     "Vật tư nào cần ưu tiên đặt hàng ngay?",
 ]
 
-
 def _fmt_num(value: float | int | None, digits: int = 0) -> str:
     if value is None:
         return "—"
@@ -42,18 +41,15 @@ def _fmt_num(value: float | int | None, digits: int = 0) -> str:
         return f"{round(float(value)):,}".replace(",", ".")
     return f"{float(value):,.{digits}f}".replace(",", "X").replace(".", ",").replace("X", ".")
 
-
 def _fmt_money(value: float | int | None) -> str:
     if value is None:
         return "—"
     return f"{_fmt_num(value, 0)} ₫"
 
-
 def _normalize_vi(text: str) -> str:
     lowered = text.lower().replace("đ", "d")
     decomposed = unicodedata.normalize("NFD", lowered)
     return "".join(ch for ch in decomposed if unicodedata.category(ch) != "Mn")
-
 
 def _extract_item_code(message: str, items: list[dict], selected_item: str | None) -> str | None:
     msg_upper = message.upper()
@@ -77,7 +73,6 @@ def _extract_item_code(message: str, items: list[dict], selected_item: str | Non
         if any(it["code"] == selected_item for it in items):
             return selected_item
     return None
-
 
 def _build_context_text(
     overview: dict,
@@ -132,7 +127,6 @@ def _build_context_text(
                 f"giá trị nguy cơ {_fmt_money(lot.get('value'))}, trạng thái: {lot['status']} ({lot['reason']})."
             )
     return "\n".join(lines)
-
 
 def _call_gemini(
     api_key: str,
@@ -192,7 +186,6 @@ def _call_gemini(
     if not text:
         raise ValueError("Phản hồi Gemini trống.")
     return text
-
 
 def _local_answer(
     message: str,
@@ -341,7 +334,6 @@ def _local_answer(
         next_suggestions.insert(0, f"Phân tích chi tiết mã {sample_code}")
     return "\n".join(lines), next_suggestions[:4]
 
-
 def status(settings: AppSettings) -> dict:
     configured = bool(settings.gemini_api_key)
     return {
@@ -349,7 +341,6 @@ def status(settings: AppSettings) -> dict:
         "mode": "gemini" if configured else "local",
         "model": settings.gemini_model if configured else "local-rules",
     }
-
 
 def chat(
     *,

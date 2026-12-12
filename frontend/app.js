@@ -2,18 +2,13 @@
 
 import { initAiChat } from "/js/ai-chat.js";
 import { apiGet, apiPatch, apiPost, apiPut, getToken, setToken } from "/js/api.js";
-import { renderAuditLogs, renderDatasetsManage, renderRoles, renderUsers } from "/js/pages-admin.js";
-import {
-  renderAnalysis,
-  renderForecast,
-  renderInput,
-  renderOrders,
-  renderOverview,
-  renderSensitivity,
-  renderSettings,
-  renderStock,
-} from "/js/pages-inventory.js";
-import { renderUsability } from "/js/pages-usability.js";
+import { renderAuditLogs, renderDatasetsManage, renderRoles, renderUsers } from "/js/page-admin.js";
+import { renderAnalysis, renderSensitivity } from "/js/page-analytics.js";
+import { renderInput, renderSettings } from "/js/page-data.js";
+import { renderOverview } from "/js/page-overview.js";
+import { renderForecast, renderOrders } from "/js/page-planning.js";
+import { renderStock } from "/js/page-stock.js";
+import { renderUsability } from "/js/page-usability.js";
 import { el, format, icon, money, toast } from "/js/ui.js";
 
 const VIEWS = {

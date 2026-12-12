@@ -11,7 +11,6 @@ from forecasting.models import DEFAULT_RF_PARAMS, _build_rf, features, forecast
 from inventory.replenishment import purchase
 from inventory.stock import Lot, advance
 
-
 def _rolling_multi_step_forecasts(history, weeks, start: int, horizon: int) -> list[list[float]]:
     """Tiền tính ma trận đặc trưng 1 lần cho toàn bộ các điểm gốc mô phỏng (tăng tốc rõ rệt)."""
     n = len(history)
@@ -29,11 +28,9 @@ def _rolling_multi_step_forecasts(history, weeks, start: int, horizon: int) -> l
         out.append(forecast(history[:i], weeks[:i], horizon, model=model))
     return out
 
-
 def simulate(history, weeks, periods, opening, lead, pack, reserve, shelf, target, cost, moq=0):
     result, _ = simulation_details(history, weeks, periods, opening, lead, pack, reserve, shelf, target, cost, moq=moq)
     return result
-
 
 def simulation_details(history, weeks, periods, opening, lead, pack, reserve, shelf, target, cost,
                        moq=0, precomputed_predictions=None):
@@ -98,7 +95,6 @@ def simulation_details(history, weeks, periods, opening, lead, pack, reserve, sh
     for row in result:
         row["Giảm chi phí hết hạn so với A (₫)"] = baseline - row["Giá trị hết hạn (₫)"]
     return result, weekly
-
 
 def sensitivity_analysis(history, weeks, periods, opening_qty, lead, pack, reserve, shelf, target, cost, moq=0) -> dict:
     """Phân tích độ nhạy theo mức dự phòng (Hình 3), thời gian giao hàng và hạn dùng lô mới (Mục 14.10)."""

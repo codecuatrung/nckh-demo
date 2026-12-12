@@ -6,7 +6,6 @@ from dashboard import run_simulation, test_periods
 from inventory.stock import Lot
 from reports.csv_export import download_csv
 
-
 def render(demand, weeks, lead, pack, reserve, shelf, target, cost):
     periods = test_periods()
     start = weeks[-periods]

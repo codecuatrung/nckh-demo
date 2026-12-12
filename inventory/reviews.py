@@ -6,14 +6,12 @@ import tempfile
 from contextlib import closing, contextmanager
 from pathlib import Path
 
-
 _DEFAULT_DB = (
     Path(tempfile.gettempdir()) / "reviews.sqlite3"
     if os.environ.get("VERCEL")
     else Path(__file__).resolve().parents[1] / "reviews.sqlite3"
 )
 DATABASE = Path(os.environ.get("INVENTORY_REVIEWS_DB", _DEFAULT_DB))
-
 
 def dataset_id(weeks, demand, lots):
     contents = [
@@ -23,7 +21,6 @@ def dataset_id(weeks, demand, lots):
          for item, stock in lots.items()},
     ]
     return hashlib.sha256(json.dumps(contents, sort_keys=True).encode()).hexdigest()
-
 
 @contextmanager
 def database():
@@ -53,7 +50,6 @@ def database():
             connection.execute("ALTER TABLE reviews ADD COLUMN reviewer TEXT NOT NULL DEFAULT ''")
         yield connection
 
-
 def save_review(dataset, item, week, suggested, approved, note, *, reviewer=""):
     with database() as connection:
         connection.execute(
@@ -62,7 +58,6 @@ def save_review(dataset, item, week, suggested, approved, note, *, reviewer=""):
             (dataset, item, week.isoformat(), suggested, approved, note, reviewer),
         )
 
-
 def history(dataset, item):
     with database() as connection:
         return connection.execute(
@@ -70,7 +65,6 @@ def history(dataset, item):
                WHERE dataset = ? AND item = ? ORDER BY id DESC""",
             (dataset, item),
         ).fetchall()
-
 
 def history_records(dataset, item):
     with database() as connection:

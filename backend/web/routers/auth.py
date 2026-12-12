@@ -16,7 +16,6 @@ from backend.web.deps import (
 
 router = APIRouter(prefix="/api/v1", tags=["Auth"])
 
-
 @router.post("/auth/login")
 def login(
     payload: LoginRequest,
@@ -24,7 +23,6 @@ def login(
     auth: AuthService = Depends(get_auth_service),
 ):
     return auth.login(payload.username, payload.password, ip=client_ip(request))
-
 
 @router.post("/auth/change-password")
 def change_password(
@@ -35,7 +33,6 @@ def change_password(
 ):
     auth.change_password(principal, payload.currentPassword, payload.newPassword, ip=client_ip(request))
     return {"changed": True}
-
 
 @router.get("/me")
 def me(principal: Principal = Depends(optional_principal)):

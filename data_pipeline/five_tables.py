@@ -6,7 +6,7 @@ from collections import defaultdict
 import csv
 from datetime import date, datetime, timedelta
 from io import BytesIO, StringIO
-from math import ceil, sin
+from math import sin
 from random import Random
 import unicodedata
 
@@ -31,19 +31,16 @@ SHEET_ALIASES = {
     "don_dat_hang": ("dondathang", "don_dat_hang", "orders", "purchase_orders"),
 }
 
-
 def _norm(text: str) -> str:
     raw = unicodedata.normalize("NFD", str(text or "").strip().lower())
     cleaned = "".join(ch for ch in raw if unicodedata.category(ch) != "Mn")
     return cleaned.replace("đ", "d").replace(" ", "").replace("-", "_")
-
 
 def _norm_tx(text: str) -> str | None:
     raw = unicodedata.normalize("NFD", str(text or "").strip().lower())
     cleaned = "".join(ch for ch in raw if unicodedata.category(ch) != "Mn").replace("đ", "d")
     cleaned = " ".join(cleaned.replace("_", " ").split())
     return VALID_TX_TYPES.get(cleaned)
-
 
 def _to_date(value) -> date | None:
     if value is None or str(value).strip() == "":
@@ -60,7 +57,6 @@ def _to_date(value) -> date | None:
             continue
     return None
 
-
 def _to_float(value, default: float | None = None) -> float | None:
     if value is None or str(value).strip() == "":
         return default
@@ -69,10 +65,8 @@ def _to_float(value, default: float | None = None) -> float | None:
     except (TypeError, ValueError):
         return default
 
-
 def _monday(d: date) -> date:
     return d - timedelta(days=d.weekday())
-
 
 def _sheet_rows(ws) -> list[dict]:
     iterator = ws.iter_rows(values_only=True)
@@ -87,14 +81,12 @@ def _sheet_rows(ws) -> list[dict]:
         rows.append({headers[i]: raw[i] if i < len(raw) else None for i in range(len(headers)) if headers[i]})
     return rows
 
-
 def _locate_sheet(wb, key: str):
     aliases = set(SHEET_ALIASES[key])
     for name in wb.sheetnames:
         if _norm(name) in aliases:
             return wb[name]
     return None
-
 
 def _require_columns(rows: list[dict], required: tuple[str, ...], sheet_label: str) -> None:
     if not rows:
@@ -103,7 +95,6 @@ def _require_columns(rows: list[dict], required: tuple[str, ...], sheet_label: s
     missing = [col for col in required if col not in present]
     if missing:
         raise ValueError(f"Bảng '{sheet_label}' thiếu cột: {', '.join(missing)}.")
-
 
 def parse_five_table_excel(content: bytes) -> dict:
     """Đọc tệp Excel 5 bảng chuẩn hóa (Phụ lục 2A), kiểm tra chất lượng (Bảng 15.2) và xuất CSV chuẩn."""
@@ -474,7 +465,6 @@ def parse_five_table_excel(content: bytes) -> dict:
         "lotsCsv": lots_buf.getvalue(),
         "metadata": metadata,
     }
-
 
 def build_sample_five_table_workbook() -> bytes:
     """Sinh tệp Excel mẫu 5 bảng đúng lược đồ Phụ lục 2A (60 tuần, 3 vật tư tiêu hao y tế)."""

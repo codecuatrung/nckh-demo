@@ -1,7 +1,6 @@
 import pandas as pd
 import streamlit as st
 
-
 def render(demand, weeks, predictions, future_weeks):
     horizon = len(predictions)
     st.subheader("Nhu cầu theo tuần")

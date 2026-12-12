@@ -10,14 +10,12 @@ class Lot:
     expiry: date
     cost: float
 
-
 def advance(lots, week, demand):
     expired = [lot for lot in lots if lot.expiry <= week]
     active = sorted((lot for lot in lots if lot.expiry > week and lot.quantity),
                     key=lambda lot: (lot.expiry, lot.code))
     remaining = allocate_stock(active, demand)
     return [lot for lot in active if lot.quantity], expired, remaining
-
 
 def project(lots, weeks, demand, inbound=()):
     stock = [replace(lot) for lot in lots]

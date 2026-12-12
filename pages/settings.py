@@ -1,9 +1,7 @@
-﻿import streamlit as st
-
+import streamlit as st
 
 def defaults(lots):
     return (2, 10, 15, 8, .95, min(1000000000, int(lots[0].cost)) if lots else 0)
-
 
 def render(parameters, item, current):
     st.header("Thông số đặt hàng")

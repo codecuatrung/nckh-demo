@@ -23,7 +23,6 @@ _SENSITIVE_FRAGMENTS = (
     "connection_string",
 )
 
-
 def redact_sensitive(value, *, _depth: int = 0):
     """Tự động che các trường nhạy cảm trước khi xuất log cấu trúc."""
     if _depth > 6:
@@ -40,7 +39,6 @@ def redact_sensitive(value, *, _depth: int = 0):
     if isinstance(value, (list, tuple)):
         return [redact_sensitive(item, _depth=_depth + 1) for item in value]
     return value
-
 
 class JsonFormatter(logging.Formatter):
     RESERVED = set(vars(logging.makeLogRecord({})))
@@ -62,7 +60,6 @@ class JsonFormatter(logging.Formatter):
         if record.exc_info:
             entry["@x"] = self.formatException(record.exc_info)
         return json.dumps(entry, ensure_ascii=False, default=str)
-
 
 def configure_logging(level: int = logging.INFO, *, json_output: bool = True) -> None:
     root = logging.getLogger()

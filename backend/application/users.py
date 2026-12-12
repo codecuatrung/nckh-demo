@@ -28,7 +28,6 @@ from backend.settings import AppSettings
 
 logger = logging.getLogger(__name__)
 
-
 @dataclass(frozen=True)
 class Principal:
     username: str
@@ -50,7 +49,6 @@ class Principal:
             "authenticated": not self.is_anonymous,
         }
 
-
 ANONYMOUS = Principal(
     username="guest",
     display_name="Khách (chỉ xem)",
@@ -58,7 +56,6 @@ ANONYMOUS = Principal(
     permissions=permissions.permissions_for("viewer"),
     is_anonymous=True,
 )
-
 
 class AuthService:
     def __init__(self, db: AppDatabase, settings: AppSettings):
