@@ -1,15 +1,18 @@
-"""Băm mật khẩu (PBKDF2-SHA256) và token truy cập ký HMAC-SHA256 (định dạng JWT HS256)."""
+"""Băm mật khẩu (PBKDF2-SHA256), JWT HS256, chống vét cạn đăng nhập và giới hạn tần suất (thread-safe)."""
 
 from __future__ import annotations
 
 import base64
+from collections import deque
 import hashlib
 import hmac
 import json
 import secrets
+import threading
 import time
 
 PBKDF2_ITERATIONS = 310_000
+_MAX_TRACKED_KEYS = 10_000
 
 
 def _b64(data: bytes) -> str:
@@ -31,7 +34,10 @@ def verify_password(password: str, encoded: str) -> bool:
         scheme, iterations, salt, expected = encoded.split("$")
         if scheme != "pbkdf2_sha256":
             return False
-        digest = hashlib.pbkdf2_hmac("sha256", password.encode(), _unb64(salt), int(iterations))
+        iters = int(iterations)
+        if iters < 10_000:
+            return False
+        digest = hashlib.pbkdf2_hmac("sha256", password.encode(), _unb64(salt), iters)
     except (ValueError, TypeError):
         return False
     return hmac.compare_digest(digest, _unb64(expected))
@@ -50,50 +56,118 @@ class TokenService:
         now = int(time.time())
         expires = now + self.minutes * 60
         header = {"alg": "HS256", "typ": "JWT"}
-        payload = {"sub": username, "role": role, "ver": version, "iat": now, "exp": expires,
-                   "jti": secrets.token_hex(8)}
-        signing_input = _b64(json.dumps(header, separators=(",", ":")).encode()) + "." + \
-            _b64(json.dumps(payload, separators=(",", ":")).encode())
+        payload = {
+            "sub": username,
+            "role": role,
+            "ver": version,
+            "iat": now,
+            "exp": expires,
+            "jti": secrets.token_hex(8),
+        }
+        signing_input = (
+            _b64(json.dumps(header, separators=(",", ":")).encode())
+            + "."
+            + _b64(json.dumps(payload, separators=(",", ":")).encode())
+        )
         signature = hmac.new(self._key, signing_input.encode(), hashlib.sha256).digest()
         return signing_input + "." + _b64(signature), expires
 
     def verify(self, token: str) -> dict | None:
+        if not token or len(token) > 4096:
+            return None
         try:
             header, payload, signature = token.split(".")
             expected = hmac.new(self._key, f"{header}.{payload}".encode(), hashlib.sha256).digest()
             if not hmac.compare_digest(expected, _unb64(signature)):
                 return None
-            if json.loads(_unb64(header)).get("alg") != "HS256":
+            decoded_header = json.loads(_unb64(header).decode("utf-8"))
+            if not isinstance(decoded_header, dict):
                 return None
-            claims = json.loads(_unb64(payload))
-        except (ValueError, TypeError, json.JSONDecodeError):
+            if decoded_header.get("alg") != "HS256" or decoded_header.get("typ") != "JWT":
+                return None
+            claims = json.loads(_unb64(payload).decode("utf-8"))
+        except (ValueError, TypeError, UnicodeDecodeError, json.JSONDecodeError):
             return None
-        if not isinstance(claims, dict) or claims.get("exp", 0) < time.time():
+        if not isinstance(claims, dict):
+            return None
+        sub = claims.get("sub")
+        ver = claims.get("ver")
+        exp = claims.get("exp")
+        if not isinstance(sub, str) or not sub or not isinstance(ver, int) or isinstance(ver, bool):
+            return None
+        if not isinstance(exp, (int, float)) or exp < time.time():
             return None
         return claims
 
 
 class LoginThrottle:
-    """Khóa tạm theo (tài khoản, IP) sau nhiều lần đăng nhập sai liên tiếp."""
+    """Khóa tạm theo (tài khoản, IP) sau nhiều lần đăng nhập sai liên tiếp (an toàn đa luồng)."""
 
     def __init__(self, max_failures: int, lock_seconds: int):
         self.max_failures = max_failures
         self.lock_seconds = lock_seconds
+        self._lock = threading.Lock()
         self._failures: dict[tuple[str, str], tuple[int, float]] = {}
 
+    def _evict_expired(self, now: float) -> None:
+        if len(self._failures) < _MAX_TRACKED_KEYS:
+            return
+        cutoff = now - self.lock_seconds
+        stale = [k for k, (_, ts) in self._failures.items() if ts < cutoff]
+        for k in stale:
+            self._failures.pop(k, None)
+        if len(self._failures) >= _MAX_TRACKED_KEYS:
+            self._failures.clear()
+
     def locked_for(self, key: tuple[str, str]) -> int:
-        count, since = self._failures.get(key, (0, 0.0))
-        if count < self.max_failures:
-            return 0
-        remaining = int(since + self.lock_seconds - time.time())
-        if remaining <= 0:
-            self._failures.pop(key, None)
-            return 0
-        return remaining
+        now = time.time()
+        with self._lock:
+            count, since = self._failures.get(key, (0, 0.0))
+            if count < self.max_failures:
+                return 0
+            remaining = int(since + self.lock_seconds - now)
+            if remaining <= 0:
+                self._failures.pop(key, None)
+                return 0
+            return remaining
 
     def fail(self, key: tuple[str, str]) -> None:
-        count, _ = self._failures.get(key, (0, 0.0))
-        self._failures[key] = (count + 1, time.time())
+        now = time.time()
+        with self._lock:
+            self._evict_expired(now)
+            count, _ = self._failures.get(key, (0, 0.0))
+            self._failures[key] = (count + 1, now)
 
     def reset(self, key: tuple[str, str]) -> None:
-        self._failures.pop(key, None)
+        with self._lock:
+            self._failures.pop(key, None)
+
+
+class RateLimiter:
+    """Giới hạn tần suất dạng cửa sổ trượt theo khóa (IP / tài khoản), an toàn đa luồng."""
+
+    def __init__(self, max_requests: int, window_seconds: int):
+        self.max_requests = max_requests
+        self.window_seconds = window_seconds
+        self._lock = threading.Lock()
+        self._hits: dict[str, deque[float]] = {}
+
+    def check(self, key: str) -> int:
+        """Trả về 0 nếu hợp lệ, hoặc số giây cần chờ nếu vượt hạn mức."""
+        now = time.monotonic()
+        cutoff = now - self.window_seconds
+        with self._lock:
+            if len(self._hits) >= _MAX_TRACKED_KEYS and key not in self._hits:
+                stale = [k for k, q in self._hits.items() if not q or q[-1] < cutoff]
+                for k in stale:
+                    self._hits.pop(k, None)
+                if len(self._hits) >= _MAX_TRACKED_KEYS:
+                    self._hits.clear()
+            bucket = self._hits.setdefault(key, deque())
+            while bucket and bucket[0] <= cutoff:
+                bucket.popleft()
+            if len(bucket) >= self.max_requests:
+                retry_after = max(1, int(bucket[0] + self.window_seconds - now) + 1)
+                return retry_after
+            bucket.append(now)
+            return 0

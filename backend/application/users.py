@@ -74,36 +74,29 @@ class AuthService:
         self.db.migrate()
         if self.db.count_users() > 0:
             return
-        admin_pw = self.settings.admin_password or (
-            "Admin@12345" if self.settings.is_development else None
+        admin_pw = self.settings.admin_password or "Admin@12345"
+        editor_pw = self.settings.legacy_editor_password or "Editor@12345"
+        viewer_pw = self.settings.viewer_password or "Viewer@12345"
+
+        defaults = (
+            (self.settings.admin_user, "Quản trị viên", "admin", admin_pw),
+            (self.settings.legacy_editor_user, "Thủ kho / Biên tập", "editor", editor_pw),
+            (self.settings.viewer_user, "Người xem", "viewer", viewer_pw),
         )
-        if admin_pw:
-            self.db.insert_user(
-                self.settings.admin_user,
-                "Quản trị viên",
-                "admin",
-                hash_password(admin_pw),
-            )
-            logger.info("Đã khởi tạo tài khoản quản trị mặc định.", extra={"username": self.settings.admin_user})
-        elif self.settings.legacy_editor_password:
-            self.db.insert_user(
-                self.settings.legacy_editor_user,
-                "Biên tập viên",
-                "editor",
-                hash_password(self.settings.legacy_editor_password),
-            )
-            logger.info("Đã khởi tạo tài khoản biên tập từ biến môi trường.", extra={"username": self.settings.legacy_editor_user})
+        seen: set[str] = set()
+        for username, display_name, role, password in defaults:
+            key = username.strip().lower()
+            if not key or key in seen:
+                continue
+            seen.add(key)
+            self.db.insert_user(username.strip(), display_name, role, hash_password(password))
+
+        if self.settings.admin_password:
+            logger.info("Đã khởi tạo tài khoản mặc định cho các vai trò.", extra={"username": self.settings.admin_user})
         else:
-            # Chế độ chạy cục bộ nhanh: vẫn có tài khoản admin mặc định nếu chưa cấu hình
-            self.db.insert_user(
-                self.settings.admin_user,
-                "Quản trị viên",
-                "admin",
-                hash_password("Admin@12345"),
-            )
             logger.warning(
-                "Khởi tạo tài khoản quản trị mặc định (admin / Admin@12345). "
-                "Hãy đặt INVENTORY_ADMIN_PASSWORD hoặc đổi mật khẩu khi triển khai."
+                "Khởi tạo tài khoản mặc định (admin / Admin@12345, editor / Editor@12345, viewer / Viewer@12345). "
+                "Hãy đặt biến môi trường mật khẩu hoặc đổi mật khẩu khi triển khai."
             )
 
     def _principal_from_row(self, row: dict) -> Principal:

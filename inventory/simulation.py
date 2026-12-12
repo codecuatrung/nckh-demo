@@ -7,9 +7,27 @@ from dataclasses import replace
 import numpy as np
 
 from config import WEEK
-from forecasting.models import forecast
+from forecasting.models import DEFAULT_RF_PARAMS, _build_rf, features, forecast
 from inventory.replenishment import purchase
 from inventory.stock import Lot, advance
+
+
+def _rolling_multi_step_forecasts(history, weeks, start: int, horizon: int) -> list[list[float]]:
+    """Tiền tính ma trận đặc trưng 1 lần cho toàn bộ các điểm gốc mô phỏng (tăng tốc rõ rệt)."""
+    n = len(history)
+    if start >= n or horizon <= 0:
+        return []
+    feat_start = min(12, max(1, start - 4))
+    if feat_start >= start:
+        return [forecast(history[:i], weeks[:i], horizon) for i in range(start, n)]
+    all_x = np.asarray([features(history[:i], weeks[i]) for i in range(feat_start, n)], dtype=float)
+    all_y = np.asarray(history[feat_start:n], dtype=float)
+    out: list[list[float]] = []
+    for i in range(start, n):
+        cut = i - feat_start
+        model = _build_rf(DEFAULT_RF_PARAMS).fit(all_x[:cut], all_y[:cut])
+        out.append(forecast(history[:i], weeks[:i], horizon, model=model))
+    return out
 
 
 def simulate(history, weeks, periods, opening, lead, pack, reserve, shelf, target, cost, moq=0):
@@ -21,12 +39,14 @@ def simulation_details(history, weeks, periods, opening, lead, pack, reserve, sh
                        moq=0, precomputed_predictions=None):
     result = []
     weekly = []
+    if periods <= 0 or len(history) <= periods:
+        return [], []
     start = len(history) - periods
     horizon = lead + shelf + 1
-    if precomputed_predictions is not None and len(precomputed_predictions[0]) >= horizon:
+    if precomputed_predictions is not None and len(precomputed_predictions) == periods and len(precomputed_predictions[0]) >= horizon:
         predictions = [p[:horizon] for p in precomputed_predictions]
     else:
-        predictions = [forecast(history[:i], weeks[:i], horizon) for i in range(start, len(history))]
+        predictions = _rolling_multi_step_forecasts(history, weeks, start, horizon)
 
     total = sum(history[start:])
     for policy in "ABC":
@@ -39,9 +59,11 @@ def simulation_details(history, weeks, periods, opening, lead, pack, reserve, sh
             received = sum(lot.quantity for lot in arriving)
             lots.extend(arriving)
             pending = [(arrival, lot) for arrival, lot in pending if arrival > week]
+            recent_window = history[max(0, i - 4):i]
+            recent_mean = float(np.mean(recent_window)) if recent_window else 0.0
             quantity = purchase(
                 policy, lots, pending, week, predicted,
-                np.mean(history[i - 4:i]), lead, pack, reserve, shelf, target, cost, moq=moq,
+                recent_mean, lead, pack, reserve, shelf, target, cost, moq=moq,
             )
             if quantity:
                 arrival = week + lead * WEEK
@@ -85,7 +107,7 @@ def sensitivity_analysis(history, weeks, periods, opening_qty, lead, pack, reser
     max_shelf = min(52, shelf + 4)
     max_horizon = max_lead + max_shelf + 1
     # Tính dự báo 1 lần duy nhất rồi tái sử dụng cho toàn bộ lưới độ nhạy (rất nhanh!)
-    cached_preds = [forecast(history[:i], weeks[:i], max_horizon) for i in range(start, len(history))]
+    cached_preds = _rolling_multi_step_forecasts(history, weeks, start, max_horizon)
 
     def _run(l_val, r_val, s_val):
         opening = [Lot("OPEN", opening_qty, weeks[start] + s_val * WEEK, cost)]

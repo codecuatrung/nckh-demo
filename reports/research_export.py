@@ -33,12 +33,22 @@ THIN_BORDER = Border(
 )
 
 
+_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
+
+
+def _safe_excel_cell(value):
+    """Chống Spreadsheet Formula Injection cho chuỗi nhập từ người dùng nhưng giữ nguyên số."""
+    if isinstance(value, str) and value and value[0] in _FORMULA_PREFIXES:
+        return "'" + value
+    return value
+
+
 def _write_sheet(wb: openpyxl.Workbook, title: str, heading: str, headers: list[str], rows: list[list]) -> None:
     ws = wb.create_sheet(title)
-    ws.append([heading])
+    ws.append([_safe_excel_cell(heading)])
     ws["A1"].font = TITLE_FONT
     ws.append([])
-    ws.append(headers)
+    ws.append([_safe_excel_cell(h) for h in headers])
     for col_idx in range(1, len(headers) + 1):
         cell = ws.cell(row=3, column=col_idx)
         cell.fill = HEADER_FILL
@@ -46,7 +56,7 @@ def _write_sheet(wb: openpyxl.Workbook, title: str, heading: str, headers: list[
         cell.alignment = Alignment(vertical="center", horizontal="center", wrap_text=True)
         cell.border = THIN_BORDER
     for row in rows:
-        ws.append(row)
+        ws.append([_safe_excel_cell(v) for v in row])
         for col_idx in range(1, len(headers) + 1):
             ws.cell(row=ws.max_row, column=col_idx).border = THIN_BORDER
     for col in ws.columns:

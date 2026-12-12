@@ -79,12 +79,16 @@ body {
 }
 
 .lm-sidebar {
-  background: linear-gradient(180deg, var(--ms-sidebar-bg) 0%, var(--ms-sidebar-bg-2) 100%);
+  background:
+    radial-gradient(circle at 18% 8%, rgba(20, 184, 166, 0.22) 0%, rgba(20, 184, 166, 0) 44%),
+    radial-gradient(circle at 85% 92%, rgba(37, 99, 235, 0.16) 0%, rgba(37, 99, 235, 0) 45%),
+    linear-gradient(180deg, #0b1324 0%, #111c32 55%, #16243d 100%);
   color: var(--ms-sidebar-text);
   overflow: hidden auto;
   display: flex;
   flex-direction: column;
-  border-right: 1px solid rgba(255, 255, 255, 0.06);
+  border-right: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: 4px 0 24px -10px rgba(15, 23, 42, 0.35);
   z-index: 1040;
 }
 
@@ -220,10 +224,12 @@ body {
   display: flex;
   align-items: center;
   gap: 0.85rem;
-  padding: 0.7rem 1.35rem;
-  background: rgba(255, 255, 255, 0.92);
-  backdrop-filter: blur(10px);
-  border-bottom: 1px solid var(--ms-border);
+  padding: 0.72rem 1.35rem;
+  background: rgba(255, 255, 255, 0.82);
+  backdrop-filter: blur(14px) saturate(160%);
+  -webkit-backdrop-filter: blur(14px) saturate(160%);
+  border-bottom: 1px solid rgba(226, 232, 240, 0.85);
+  box-shadow: 0 1px 12px -4px rgba(15, 23, 42, 0.06);
   position: sticky;
   top: 0;
   z-index: 1020;
@@ -241,10 +247,17 @@ body {
 }
 
 .lm-content {
-  padding: 1.4rem 1.5rem 2rem;
+  padding: 1.4rem 1.5rem 2.25rem;
   overflow: auto;
   flex: 1;
-  background: var(--ms-bg);
+  background-color: #f4f7fb;
+  background-image:
+    radial-gradient(at 8% 4%, rgba(20, 184, 166, 0.11) 0px, transparent 42%),
+    radial-gradient(at 92% 6%, rgba(59, 130, 246, 0.09) 0px, transparent 38%),
+    radial-gradient(at 52% 96%, rgba(16, 185, 129, 0.07) 0px, transparent 44%),
+    radial-gradient(rgba(15, 23, 42, 0.045) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 100% 100%, 24px 24px;
+  background-attachment: local;
 }
 
 #content > * {
@@ -442,11 +455,42 @@ body {
 
 /* ---- Cards ---- */
 .card {
-  background: var(--ms-surface);
-  border: 1px solid var(--ms-border);
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(6px);
+  border: 1px solid rgba(226, 232, 240, 0.9);
   border-radius: var(--ms-radius);
-  box-shadow: var(--ms-shadow-sm);
+  box-shadow: 0 2px 10px -3px rgba(15, 23, 42, 0.05), 0 1px 3px rgba(15, 23, 42, 0.04);
   overflow: hidden;
+  transition: box-shadow 0.18s ease, border-color 0.18s ease;
+}
+
+.card:hover {
+  border-color: rgba(203, 213, 225, 0.95);
+  box-shadow: 0 10px 24px -10px rgba(15, 23, 42, 0.1), 0 2px 6px -1px rgba(15, 23, 42, 0.04);
+}
+
+.chart {
+  position: relative;
+}
+
+.chart-tooltip {
+  position: absolute;
+  pointer-events: none;
+  z-index: 12;
+  padding: 0.42rem 0.65rem;
+  border-radius: 0.55rem;
+  background: rgba(15, 23, 42, 0.94);
+  color: #f8fafc;
+  font-size: 0.75rem;
+  line-height: 1.38;
+  box-shadow: 0 10px 24px -6px rgba(15, 23, 42, 0.35);
+  white-space: nowrap;
+  transform: translate(-50%, -100%);
+  transition: opacity 0.12s ease;
+}
+
+.chart-tooltip.d-none {
+  opacity: 0;
 }
 
 .card-header {

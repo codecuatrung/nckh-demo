@@ -19,3 +19,4 @@ __pycache__/
 /Dockerfile
 /compose.yaml
 /.dockerignore
+/DEBUGGING.md

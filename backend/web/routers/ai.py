@@ -9,10 +9,13 @@ from pydantic import BaseModel, Field
 
 from backend.application import ai_assistant
 from backend.application.contracts import Settings
+from backend.application.exceptions import TooManyRequests
 from backend.infrastructure.app_db import AppDatabase
-from backend.web.deps import get_app_db
+from backend.infrastructure.security import RateLimiter
+from backend.web.deps import client_ip, get_app_db
 
 router = APIRouter(prefix="/api/v1/ai", tags=["AI Assistant"])
+_ai_rate_limiter = RateLimiter(max_requests=30, window_seconds=60)
 
 
 class ChatTurn(BaseModel):
@@ -40,6 +43,10 @@ def post_ai_chat(
     request: Request,
     db: AppDatabase = Depends(get_app_db),
 ):
+    ip = client_ip(request) or "local"
+    retry_after = _ai_rate_limiter.check(ip)
+    if retry_after > 0:
+        raise TooManyRequests(f"Bạn đang gửi câu hỏi quá nhanh. Vui lòng thử lại sau {retry_after} giây.")
     cleaned = payload.message.strip()
     if not cleaned:
         cleaned = "Tóm tắt tổng quan kho hiện tại"

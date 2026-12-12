@@ -28,6 +28,8 @@ class AppSettings:
     admin_password: str | None = None
     legacy_editor_user: str = "editor"
     legacy_editor_password: str | None = None
+    viewer_user: str = "viewer"
+    viewer_password: str | None = None
     sql_connection: str | None = None
     cors_origins: tuple[str, ...] = field(default_factory=tuple)
     login_max_failures: int = 5
@@ -53,6 +55,8 @@ class AppSettings:
             admin_password=os.environ.get("INVENTORY_ADMIN_PASSWORD") or None,
             legacy_editor_user=os.environ.get("INVENTORY_EDITOR_USER", "editor"),
             legacy_editor_password=os.environ.get("INVENTORY_EDITOR_PASSWORD") or None,
+            viewer_user=os.environ.get("INVENTORY_VIEWER_USER", "viewer"),
+            viewer_password=os.environ.get("INVENTORY_VIEWER_PASSWORD") or None,
             sql_connection=os.environ.get("INVENTORY_SQL_CONNECTION") or None,
             cors_origins=tuple(o.strip() for o in origins.split(",") if o.strip()),
             login_max_failures=_int("INVENTORY_LOGIN_MAX_FAILURES", 5),

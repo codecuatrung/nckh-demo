@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import os
 from platform import python_version
+import time
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse, Response
 
+from backend.application import ai_assistant, planning
 from backend.application.contracts import SystemProfileRequest
 from backend.application.users import Principal
 from backend.infrastructure.app_db import AppDatabase
@@ -15,8 +18,10 @@ from backend.infrastructure.sqlserver import dataset_store
 from backend.settings import VERSION
 from backend.web.deps import client_ip, get_app_db, require_permission
 from config import APP_SHORT_TITLE, APP_TITLE
+from inventory import native_fefo
 
 router = APIRouter(tags=["System"])
+_STARTED_AT = time.monotonic()
 
 DEFAULT_PROFILE = {
     "unitName": "Bệnh viện Đa khoa · Quản lý Vật tư Y tế",
@@ -91,6 +96,40 @@ def update_profile(
         ip=client_ip(request),
     )
     return {**DEFAULT_PROFILE, **{k: saved[k] for k in DEFAULT_PROFILE if k in saved}}
+
+
+@router.get("/api/v1/system/diagnostics")
+def system_diagnostics(
+    request: Request,
+    _: Principal = Depends(require_permission("users.manage")),
+    db: AppDatabase = Depends(get_app_db),
+):
+    """Bảng chẩn đoán kỹ thuật cho quản trị viên/lập trình viên (không tiết lộ bí mật)."""
+    settings = request.app.state.settings
+    return {
+        "runtime": {
+            "version": VERSION,
+            "environment": settings.environment,
+            "python": python_version(),
+            "vercel": bool(os.environ.get("VERCEL")),
+            "uptimeSeconds": round(time.monotonic() - _STARTED_AT, 1),
+            "serverUtc": datetime.now(timezone.utc).isoformat(),
+        },
+        "database": db.diagnostics(),
+        "cache": planning.cache_stats(),
+        "engines": {
+            "nativeFefo": native_fefo.allocate is not None,
+            "aiAssistant": ai_assistant.status(settings),
+            "sqlServerConfigured": bool(settings.sql_connection),
+        },
+        "security": {
+            "authSecretConfigured": bool(settings.auth_secret),
+            "tokenMinutes": settings.token_minutes,
+            "loginMaxFailures": settings.login_max_failures,
+            "loginLockSeconds": settings.login_lock_seconds,
+            "corsOriginCount": len(settings.cors_origins),
+        },
+    }
 
 
 @router.get("/api/v1/system/backup")

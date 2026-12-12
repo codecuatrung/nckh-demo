@@ -28,14 +28,19 @@ function authHeaders(extra = {}) {
 
 async function parseError(response) {
   const data = await response.json().catch(() => null);
-  const message =
+  const traceId = (data && data.traceId) || response.headers.get("X-Request-Id") || "";
+  let message =
     (data && typeof data.detail === "string" && data.detail) ||
     (data && typeof data.title === "string" && data.title) ||
     (response.status >= 500
       ? "Máy chủ chưa xử lý được yêu cầu. Hãy thử lại."
       : "Yêu cầu chưa hợp lệ.");
+  if (response.status >= 500 && traceId && !message.includes(traceId)) {
+    message = `${message} (Mã tra cứu: ${traceId})`;
+  }
   const error = new Error(message);
   error.status = response.status;
+  error.traceId = traceId;
   error.problem = data;
   return error;
 }

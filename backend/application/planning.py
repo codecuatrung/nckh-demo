@@ -8,6 +8,7 @@ from functools import lru_cache
 import hashlib
 import json
 from math import ceil
+import threading
 
 from backend.application import datasets
 from backend.application.contracts import PendingOrder, Settings
@@ -35,7 +36,11 @@ from inventory.stock import Lot, advance, project
 NEAR_EXPIRY_DAYS = 30
 VERIFIED_HORIZON_WEEKS = 26
 
+_CACHE_LOCK = threading.RLock()
 _OVERVIEW_CACHE: dict[str, dict] = {}
+_ANALYTICS_CACHE: dict[str, object] = {}
+_OVERVIEW_STATS = {"hits": 0, "misses": 0}
+_ANALYTICS_STATS = {"hits": 0, "misses": 0}
 
 
 @lru_cache(maxsize=256)
@@ -47,8 +52,45 @@ def _cached_adaptive(demand_t: tuple, weeks_t: tuple, horizon: int, observed_wee
 
 
 def invalidate_cache() -> None:
-    _OVERVIEW_CACHE.clear()
-    _cached_adaptive.cache_clear()
+    with _CACHE_LOCK:
+        _OVERVIEW_CACHE.clear()
+        _ANALYTICS_CACHE.clear()
+        _cached_adaptive.cache_clear()
+
+
+def cache_stats() -> dict:
+    with _CACHE_LOCK:
+        adaptive_info = _cached_adaptive.cache_info()
+        return {
+            "overviewEntries": len(_OVERVIEW_CACHE),
+            "overviewHits": _OVERVIEW_STATS["hits"],
+            "overviewMisses": _OVERVIEW_STATS["misses"],
+            "analyticsEntries": len(_ANALYTICS_CACHE),
+            "analyticsHits": _ANALYTICS_STATS["hits"],
+            "analyticsMisses": _ANALYTICS_STATS["misses"],
+            "adaptiveForecast": {
+                "hits": adaptive_info.hits,
+                "misses": adaptive_info.misses,
+                "currsize": adaptive_info.currsize,
+                "maxsize": adaptive_info.maxsize,
+            },
+        }
+
+
+def _analytics_cached(kind: str, key_parts: list, compute_fn):
+    key = hashlib.sha256(json.dumps([kind, key_parts], sort_keys=True, default=str).encode()).hexdigest()
+    with _CACHE_LOCK:
+        cached = _ANALYTICS_CACHE.get(key)
+        if cached is not None:
+            _ANALYTICS_STATS["hits"] += 1
+            return cached
+        _ANALYTICS_STATS["misses"] += 1
+    result = compute_fn()
+    with _CACHE_LOCK:
+        if len(_ANALYTICS_CACHE) > 64:
+            _ANALYTICS_CACHE.clear()
+        _ANALYTICS_CACHE[key] = result
+    return result
 
 
 def plan_scenarios(weeks, demand, lots, settings: Settings, *, lifecycle: dict | None = None) -> tuple[dict, list[date]]:
@@ -62,15 +104,24 @@ def plan_scenarios(weeks, demand, lots, settings: Settings, *, lifecycle: dict |
     return scenarios, dates
 
 
-def default_settings(lots, identifier: str = datasets.DEMO, code: str = "",
-                     app_db: AppDatabase | None = None) -> Settings:
+def default_settings(
+    lots,
+    identifier: str = datasets.DEMO,
+    code: str = "",
+    app_db: AppDatabase | None = None,
+    *,
+    saved_all: dict[str, dict] | None = None,
+    meta: dict | None = None,
+) -> Settings:
     # Ưu tiên cấu hình đã lưu bền vững trong DB nếu có
-    if app_db is not None and code:
-        saved_all = app_db.get_all_item_settings(identifier)
-        if code in saved_all:
+    if code:
+        if saved_all is None and app_db is not None:
+            saved_all = app_db.get_all_item_settings(identifier)
+        if saved_all and code in saved_all:
             return Settings.model_validate(saved_all[code])
 
-    meta = datasets.get_metadata(identifier, app_db)
+    if meta is None:
+        meta = datasets.get_metadata(identifier, app_db)
     item_meta = meta.get("itemsMeta", {}).get(code, {}) if code else {}
     pending_raw = meta.get("pendingOrders", {}).get(code, []) if code else []
     cost = int(item_meta.get("cost") or (lots[0].cost if lots else 0))
@@ -181,17 +232,25 @@ def _overview_cache_key(identifier: str, configurations: dict[str, Settings], ap
 
 def overview(identifier: str, configurations: dict[str, Settings], app_db: AppDatabase | None = None) -> dict:
     cache_key = _overview_cache_key(identifier, configurations, app_db)
-    if cache_key in _OVERVIEW_CACHE:
-        return _OVERVIEW_CACHE[cache_key]
+    with _CACHE_LOCK:
+        cached = _OVERVIEW_CACHE.get(cache_key)
+        if cached is not None:
+            _OVERVIEW_STATS["hits"] += 1
+            return cached
+        _OVERVIEW_STATS["misses"] += 1
 
     weeks, demand, lots, lifecycle = datasets.get_dataset_with_lifecycle(identifier, app_db)
     meta = datasets.get_metadata(identifier, app_db)
+    saved_all = app_db.get_all_item_settings(identifier) if app_db is not None else {}
     rows = []
     budget_a = budget_b = budget_c = total_stock_value = 0.0
     for code, values in demand.items():
         stock = lots[code]
         lc = lifecycle[code]
-        cfg = configurations.get(code, default_settings(stock, identifier, code, app_db))
+        cfg = configurations.get(
+            code,
+            default_settings(stock, identifier, code, app_db, saved_all=saved_all, meta=meta),
+        )
         quantities, start, scenarios, dates = suggestions(weeks, values, stock, cfg, lifecycle=lc)
         predictions = scenarios["base"]
         expired_base, _ = project(stock, dates, predictions)
@@ -255,9 +314,10 @@ def overview(identifier: str, configurations: dict[str, Settings], app_db: AppDa
         },
         "items": rows,
     }
-    if len(_OVERVIEW_CACHE) > 32:
-        _OVERVIEW_CACHE.clear()
-    _OVERVIEW_CACHE[cache_key] = result
+    with _CACHE_LOCK:
+        if len(_OVERVIEW_CACHE) > 32:
+            _OVERVIEW_CACHE.clear()
+        _OVERVIEW_CACHE[cache_key] = result
     return result
 
 
@@ -431,31 +491,36 @@ def evaluate(identifier: str, code: str, periods: int, *, tune: bool = False,
              app_db: AppDatabase | None = None) -> dict:
     check_periods(periods)
     weeks, demand = _require_full_history(identifier, code, app_db)
-    split = len(weeks) - periods
-    tuning = None
-    params = None
-    if tune:
-        tuning = tune_hyperparameters(demand[:split], weeks[:split])
-        params = tuning["bestParams"]
-    rows = backtest(demand, weeks, periods, params=params, include_scenarios=True)
-    best, difference, low, high = bootstrap_mae_difference(rows)
-    profile = classify_demand_profile(demand[:-periods])
-    subgroups = subgroup_metrics(rows, best)
-    importance = compute_permutation_importance(demand, weeks, periods, params=params)
-    coverage = scenario_coverage(rows)
-    return {
-        "metrics": metrics(rows),
-        "rows": rows,
-        "baseline": best,
-        "difference": float(difference),
-        "low": float(low),
-        "high": float(high),
-        "scenarioCoverage": coverage,
-        "trainingProfile": profile,
-        "subgroups": subgroups,
-        "permutationImportance": importance,
-        "tuning": tuning,
-    }
+    db_path = str(app_db.path) if app_db is not None else ""
+
+    def _compute():
+        split = len(weeks) - periods
+        tuning = None
+        params = None
+        if tune:
+            tuning = tune_hyperparameters(demand[:split], weeks[:split])
+            params = tuning["bestParams"]
+        rows = backtest(demand, weeks, periods, params=params, include_scenarios=True)
+        best, difference, low, high = bootstrap_mae_difference(rows)
+        profile = classify_demand_profile(demand[:-periods])
+        subgroups = subgroup_metrics(rows, best)
+        importance = compute_permutation_importance(demand, weeks, periods, params=params)
+        coverage = scenario_coverage(rows)
+        return {
+            "metrics": metrics(rows),
+            "rows": rows,
+            "baseline": best,
+            "difference": float(difference),
+            "low": float(low),
+            "high": float(high),
+            "scenarioCoverage": coverage,
+            "trainingProfile": profile,
+            "subgroups": subgroups,
+            "permutationImportance": importance,
+            "tuning": tuning,
+        }
+
+    return _analytics_cached("eval", [identifier, db_path, code, periods, tune, len(weeks)], _compute)
 
 
 def simulation(identifier: str, code: str, settings: Settings, periods: int, opening: int,
@@ -464,8 +529,17 @@ def simulation(identifier: str, code: str, settings: Settings, periods: int, ope
     if not 0 <= opening <= 1_000_000:
         raise ValidationFailed("Tồn đầu kỳ phải từ 0 đến 1.000.000.")
     weeks, demand = _require_full_history(identifier, code, app_db)
-    lots = [Lot("OPEN", opening, weeks[-periods] + settings.shelf * WEEK, settings.cost)]
-    return simulate(demand, weeks, periods, lots, *settings.arguments(), moq=settings.moq)
+    db_path = str(app_db.path) if app_db is not None else ""
+
+    def _compute():
+        lots = [Lot("OPEN", opening, weeks[-periods] + settings.shelf * WEEK, settings.cost)]
+        return simulate(demand, weeks, periods, lots, *settings.arguments(), moq=settings.moq)
+
+    return _analytics_cached(
+        "sim",
+        [identifier, db_path, code, periods, opening, settings.model_dump(mode="json")],
+        _compute,
+    )
 
 
 def sensitivity(identifier: str, code: str, settings: Settings, periods: int, opening: int,
@@ -474,6 +548,15 @@ def sensitivity(identifier: str, code: str, settings: Settings, periods: int, op
     if not 0 <= opening <= 1_000_000:
         raise ValidationFailed("Tồn đầu kỳ phải từ 0 đến 1.000.000.")
     weeks, demand = _require_full_history(identifier, code, app_db)
-    return sensitivity_analysis(
-        demand, weeks, periods, opening, *settings.arguments(), moq=settings.moq,
+    db_path = str(app_db.path) if app_db is not None else ""
+
+    def _compute():
+        return sensitivity_analysis(
+            demand, weeks, periods, opening, *settings.arguments(), moq=settings.moq,
+        )
+
+    return _analytics_cached(
+        "sens",
+        [identifier, db_path, code, periods, opening, settings.model_dump(mode="json")],
+        _compute,
     )

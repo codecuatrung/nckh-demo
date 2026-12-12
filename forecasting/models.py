@@ -87,10 +87,8 @@ def _training_matrix(history, weeks):
     return x, y
 
 
-def fit(history, weeks, params: dict | None = None):
-    cfg = {**DEFAULT_RF_PARAMS, **(params or {})}
-    x, y = _training_matrix(history, weeks)
-    model = RandomForestRegressor(
+def _build_rf(cfg: dict) -> RandomForestRegressor:
+    return RandomForestRegressor(
         n_estimators=cfg["n_estimators"],
         max_depth=cfg["max_depth"],
         min_samples_leaf=cfg["min_samples_leaf"],
@@ -98,7 +96,12 @@ def fit(history, weeks, params: dict | None = None):
         random_state=42,
         n_jobs=1,
     )
-    return model.fit(x, y)
+
+
+def fit(history, weeks, params: dict | None = None):
+    cfg = {**DEFAULT_RF_PARAMS, **(params or {})}
+    x, y = _training_matrix(history, weeks)
+    return _build_rf(cfg).fit(x, y)
 
 
 def forecast(history, weeks, horizon, model=None, params: dict | None = None) -> list[float]:
@@ -135,11 +138,18 @@ def residual_quantiles(history, weeks, params: dict | None = None) -> tuple[floa
     start = max(16, n - val_weeks)
     if start >= n:
         return 0.0, 0.0
-    # Giữ nhẹ bằng 80 cây cho bước ước lượng sai số nội bộ nếu không truyền params
-    est_params = params or {**DEFAULT_RF_PARAMS, "n_estimators": 80}
+    # Tiền tính toán toàn bộ ma trận đặc trưng 1 lần duy nhất thay vì lặp lại O(n²)
+    feat_start = min(12, max(1, start - 4))
+    all_x = np.asarray([features(history[:i], weeks[i]) for i in range(feat_start, n)], dtype=float)
+    all_y = np.asarray(history[feat_start:n], dtype=float)
+    est_params = {**DEFAULT_RF_PARAMS, **(params or {"n_estimators": 80})}
     residuals = []
     for i in range(start, n):
-        pred = forecast(history[:i], weeks[:i], 1, params=est_params)[0]
+        cut = i - feat_start
+        if cut <= 0:
+            continue
+        model = _build_rf(est_params).fit(all_x[:cut], all_y[:cut])
+        pred = max(0.0, float(model.predict(all_x[cut : cut + 1])[0]))
         residuals.append(float(history[i]) - pred)
     if not residuals:
         return 0.0, 0.0
@@ -224,13 +234,21 @@ def tune_hyperparameters(history, weeks, *, validation_origins: int = 8) -> dict
     if start < 14:
         return {"bestParams": dict(DEFAULT_RF_PARAMS), "validationMae": None, "origins": 0, "candidates": 0}
 
-    # Để giữ thời gian phản hồi thực tế khi có 36 ứng viên, đánh giá nhanh trên lưới chuẩn Mục 14.9
+    # Tiền tính toán ma trận đặc trưng 1 lần cho toàn bộ 36 ứng viên siêu tham số
+    feat_start = min(12, max(1, start - 4))
+    all_x = np.asarray([features(history[:i], weeks[i]) for i in range(feat_start, n)], dtype=float)
+    all_y = np.asarray(history[feat_start:n], dtype=float)
     best_params = dict(DEFAULT_RF_PARAMS)
     best_mae = float("inf")
     for candidate in TUNING_GRID:
+        cfg = {**DEFAULT_RF_PARAMS, **candidate}
         errors = []
         for i in range(start, n):
-            pred = forecast(history[:i], weeks[:i], 1, params=candidate)[0]
+            cut = i - feat_start
+            if cut <= 0:
+                continue
+            model = _build_rf(cfg).fit(all_x[:cut], all_y[:cut])
+            pred = max(0.0, float(model.predict(all_x[cut : cut + 1])[0]))
             errors.append(abs(pred - history[i]))
         mae = float(np.mean(errors))
         if mae < best_mae:

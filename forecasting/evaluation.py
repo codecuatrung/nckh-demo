@@ -7,17 +7,27 @@ from math import ceil
 import numpy as np
 
 from forecasting.holidays import week_calendar_info
-from forecasting.models import MODELS, baselines, forecast, residual_quantiles
+from forecasting.models import (
+    DEFAULT_RF_PARAMS,
+    MODELS,
+    _build_rf,
+    baselines,
+    features,
+    forecast,
+    residual_quantiles,
+)
 
 
 def classify_demand_profile(series) -> dict:
     """Phân loại nhu cầu theo Syntetos–Boylan (ADI & CV²) và thống kê mô tả cho Bảng 15.1."""
-    arr = np.array(series, dtype=float)
+    raw = np.asarray(series, dtype=float)
+    arr = np.where(np.isfinite(raw) & (raw >= 0.0), raw, 0.0)
     positive = arr[arr > 0]
     n = len(arr)
     zero_weeks = int(np.sum(arr == 0))
     adi = float(n / len(positive)) if len(positive) else None
-    cv2 = float(np.var(positive) / (np.mean(positive) ** 2)) if len(positive) and np.mean(positive) > 0 else None
+    mean_pos = float(np.mean(positive)) if len(positive) else 0.0
+    cv2 = float(np.var(positive) / (mean_pos ** 2)) if len(positive) and mean_pos > 0 else None
 
     if adi is None or cv2 is None:
         group = "Không có nhu cầu"
@@ -45,32 +55,51 @@ def classify_demand_profile(series) -> dict:
 
 
 def backtest(history, weeks, periods, *, params: dict | None = None, include_scenarios: bool = False):
+    n = len(history)
+    if periods <= 0 or n <= periods:
+        return []
     rows = []
-    split = len(history) - periods
+    split = n - periods
     q_low = q_high = 0.0
     if include_scenarios:
         q_low, q_high = residual_quantiles(history[:split], weeks[:split], params=params)
 
-    for i in range(split, len(history)):
+    # Tiền tính toán toàn bộ ma trận đặc trưng 1 lần duy nhất thay vì tính lại theo từng tuần kiểm tra
+    feat_start = min(12, max(1, split - 4))
+    all_x = np.asarray([features(history[:i], weeks[i]) for i in range(feat_start, n)], dtype=float)
+    all_y = np.asarray(history[feat_start:n], dtype=float)
+    cfg = {**DEFAULT_RF_PARAMS, **(params or {})}
+
+    for i in range(split, n):
         train = history[:i]
-        predicted = baselines(train) + forecast(train, weeks[:i], 1, params=params)
+        cut = i - feat_start
+        if cut > 0:
+            model = _build_rf(cfg).fit(all_x[:cut], all_y[:cut])
+            rf_pred = max(0.0, float(model.predict(all_x[cut : cut + 1])[0]))
+        else:
+            rf_pred = forecast(train, weeks[:i], 1, params=params)[0]
+        predicted = baselines(train) + [rf_pred]
         row = {"Tuần": weeks[i], "Thực tế": history[i], **dict(zip(MODELS, predicted))}
         if include_scenarios:
-            rf_val = predicted[-1]
-            row["Kịch bản thấp"] = round(max(0.0, rf_val + q_low), 2)
-            row["Kịch bản cao"] = round(max(rf_val, rf_val + q_high), 2)
+            row["Kịch bản thấp"] = round(max(0.0, rf_pred + q_low), 2)
+            row["Kịch bản cao"] = round(max(rf_pred, rf_pred + q_high), 2)
         rows.append(row)
     return rows
 
 
 def metrics(rows):
+    if not rows:
+        return [
+            {"Mô hình": model, "MAE": 0.0, "WAPE (%)": None, "Bias": 0.0, "RMSE": 0.0}
+            for model in MODELS
+        ]
     actual = np.array([row["Thực tế"] for row in rows], dtype=float)
     total_actual = float(np.sum(actual))
     return [
         {
             "Mô hình": model,
             "MAE": float(np.mean(np.abs(error))),
-            "WAPE (%)": float(100 * np.sum(np.abs(error)) / total_actual) if total_actual else None,
+            "WAPE (%)": float(100 * np.sum(np.abs(error)) / total_actual) if total_actual > 0 else None,
             "Bias": float(np.mean(error)),
             "RMSE": float(np.sqrt(np.mean(error ** 2))),
         }
@@ -130,19 +159,25 @@ def subgroup_metrics(rows, baseline_model: str) -> list[dict]:
 
 
 def bootstrap_mae_difference(rows, baseline=None):
+    if not rows:
+        return baseline or MODELS[1], 0.0, 0.0, 0.0
     observed = np.array([row["Thực tế"] for row in rows], dtype=float)
     best = baseline
     if best is None:
         best = min(metrics(rows)[:-1], key=lambda row: row["MAE"])["Mô hình"]
-    difference = np.abs(np.array([row["Random Forest"] for row in rows], dtype=float) - observed) - \
+    difference = np.abs(np.array([row["Random Forest"] for row in rows], dtype=float) - observed) - (
         np.abs(np.array([row[best] for row in rows], dtype=float) - observed)
+    )
+    n = len(difference)
+    if n == 0:
+        return best, 0.0, 0.0, 0.0
     rng = np.random.default_rng(42)
-    block = min(4, len(difference))
-    blocks = np.array([difference[i:i + block] for i in range(len(difference) - block + 1)])
-    count = ceil(len(difference) / block)
-    samples = [
-        blocks[rng.integers(0, len(blocks), count)].ravel()[:len(difference)].mean()
-        for _ in range(2000)
-    ]
+    block = min(4, n)
+    blocks = np.array([difference[i : i + block] for i in range(n - block + 1)], dtype=float)
+    count = ceil(n / block)
+    # Vector hóa toàn bộ 2000 lần rút mẫu khối thay vì vòng lặp Python
+    indices = rng.integers(0, len(blocks), size=(2000, count))
+    sampled = blocks[indices].reshape(2000, count * block)[:, :n]
+    samples = sampled.mean(axis=1)
     low, high = np.quantile(samples, [0.025, 0.975])
     return best, float(difference.mean()), float(low), float(high)

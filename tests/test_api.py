@@ -166,3 +166,18 @@ class ApiIntegrationTests(TestCase):
         logs = self.client.get("/api/v1/audit-logs?action=order.review", headers=self._bearer(admin_token))
         self.assertEqual(logs.status_code, 200)
         self.assertGreaterEqual(logs.json()["total"], 1)
+
+    def test_default_editor_and_viewer_bootstrap_accounts(self):
+        editor_token = self._login("editor", "Editor@12345")
+        me_editor = self.client.get("/api/v1/me", headers=self._bearer(editor_token))
+        self.assertEqual(me_editor.status_code, 200)
+        self.assertEqual(me_editor.json()["role"], "editor")
+        self.assertIn("orders.approve", me_editor.json()["permissions"])
+        self.assertNotIn("users.manage", me_editor.json()["permissions"])
+
+        viewer_token = self._login("viewer", "Viewer@12345")
+        me_viewer = self.client.get("/api/v1/me", headers=self._bearer(viewer_token))
+        self.assertEqual(me_viewer.status_code, 200)
+        self.assertEqual(me_viewer.json()["role"], "viewer")
+        self.assertNotIn("orders.approve", me_viewer.json()["permissions"])
+        self.assertEqual(self.client.get("/api/v1/audit-logs", headers=self._bearer(viewer_token)).status_code, 403)

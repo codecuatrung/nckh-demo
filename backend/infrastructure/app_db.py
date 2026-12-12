@@ -146,11 +146,18 @@ class AppDatabase:
         with closing(sqlite3.connect(self.path, timeout=10)) as connection, connection:
             connection.row_factory = sqlite3.Row
             connection.execute("PRAGMA foreign_keys = ON")
+            connection.execute("PRAGMA busy_timeout = 10000")
+            connection.execute("PRAGMA temp_store = MEMORY")
             yield connection
 
     def migrate(self) -> int:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self.connect() as connection:
+            try:
+                connection.execute("PRAGMA journal_mode = WAL")
+                connection.execute("PRAGMA synchronous = NORMAL")
+            except sqlite3.DatabaseError:
+                pass
             version = connection.execute("PRAGMA user_version").fetchone()[0]
             for index, script in enumerate(MIGRATIONS[version:], start=version + 1):
                 connection.executescript(script)
@@ -160,6 +167,45 @@ class AppDatabase:
     def ping(self) -> None:
         with self.connect() as connection:
             connection.execute("SELECT 1").fetchone()
+
+    def diagnostics(self) -> dict:
+        """Trả về thông số sức khỏe & toàn vẹn CSDL phục vụ giám sát và debug."""
+        known_tables = (
+            "users",
+            "audit_logs",
+            "datasets",
+            "dataset_edits",
+            "research_runs",
+            "system_settings",
+            "sus_sessions",
+            "custom_items",
+            "custom_lots",
+            "custom_transactions",
+            "item_settings",
+        )
+        with self.connect() as connection:
+            schema_version = int(connection.execute("PRAGMA user_version").fetchone()[0])
+            journal_mode = str(connection.execute("PRAGMA journal_mode").fetchone()[0])
+            quick_check = str(connection.execute("PRAGMA quick_check").fetchone()[0])
+            existing = {
+                row[0]
+                for row in connection.execute(
+                    "SELECT name FROM sqlite_master WHERE type = 'table'"
+                ).fetchall()
+            }
+            counts = {}
+            for table in known_tables:
+                if table in existing:
+                    counts[table] = int(connection.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0])
+        size_bytes = self.path.stat().st_size if self.path.exists() else 0
+        return {
+            "schemaVersion": schema_version,
+            "targetVersion": len(MIGRATIONS),
+            "journalMode": journal_mode,
+            "integrity": quick_check,
+            "sizeBytes": size_bytes,
+            "tables": counts,
+        }
 
     # ----- Người dùng ------------------------------------------------------------------------
     def count_users(self) -> int:

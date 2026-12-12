@@ -28,7 +28,13 @@ def dataset_id(weeks, demand, lots):
 @contextmanager
 def database():
     DATABASE.parent.mkdir(parents=True, exist_ok=True)
-    with closing(sqlite3.connect(DATABASE)) as connection, connection:
+    with closing(sqlite3.connect(DATABASE, timeout=10)) as connection, connection:
+        connection.execute("PRAGMA busy_timeout = 10000")
+        try:
+            connection.execute("PRAGMA journal_mode = WAL")
+            connection.execute("PRAGMA synchronous = NORMAL")
+        except sqlite3.DatabaseError:
+            pass
         connection.execute("""
             CREATE TABLE IF NOT EXISTS reviews (
                 id INTEGER PRIMARY KEY,
