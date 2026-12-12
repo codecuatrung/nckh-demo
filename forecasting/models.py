@@ -130,7 +130,6 @@ def residual_quantiles(history, weeks, params: dict | None = None) -> tuple[floa
     start = max(16, n - val_weeks)
     if start >= n:
         return 0.0, 0.0
-    # Tiền tính toán toàn bộ ma trận đặc trưng 1 lần duy nhất thay vì lặp lại O(n²)
     feat_start = min(12, max(1, start - 4))
     all_x = np.asarray([features(history[:i], weeks[i]) for i in range(feat_start, n)], dtype=float)
     all_y = np.asarray(history[feat_start:n], dtype=float)
@@ -223,7 +222,6 @@ def tune_hyperparameters(history, weeks, *, validation_origins: int = 8) -> dict
     if start < 14:
         return {"bestParams": dict(DEFAULT_RF_PARAMS), "validationMae": None, "origins": 0, "candidates": 0}
 
-    # Tiền tính toán ma trận đặc trưng 1 lần cho toàn bộ 36 ứng viên siêu tham số
     feat_start = min(12, max(1, start - 4))
     all_x = np.asarray([features(history[:i], weeks[i]) for i in range(feat_start, n)], dtype=float)
     all_y = np.asarray(history[feat_start:n], dtype=float)

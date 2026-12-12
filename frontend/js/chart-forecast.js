@@ -62,13 +62,9 @@ export function createForecastChart(points, formatNumber, formatDate) {
     const y = (value) => bottom - ((bottom - top) * Math.max(0, Number(value || 0))) / scale;
     bounds = { left, step, width, top, bottom };
 
-    // Vùng nền dự báo mượt mà
     if (split < points.length) {
       const separator = split > 0 ? x(split - 0.5) : left;
-      const forecastBg = context.createLinearGradient(separator, top, separator, bottom);
-      forecastBg.addColorStop(0, "rgba(99, 102, 241, 0.09)");
-      forecastBg.addColorStop(1, "rgba(99, 102, 241, 0.02)");
-      context.fillStyle = forecastBg;
+      context.fillStyle = "rgba(99, 102, 241, 0.05)";
       context.fillRect(separator, top, right - separator, bottom - top);
     }
 

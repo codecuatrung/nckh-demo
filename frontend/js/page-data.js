@@ -162,36 +162,31 @@ export function renderInput(ctx) {
       )
     : null;
 
-  // 1. Card nạp dữ liệu ĐA ĐỊNH DẠNG thông minh (.xlsx 5 bảng / 2 sheet / 1 sheet, .json, .zip, .csv/.tsv)
+  // 1. Nạp dữ liệu (.xlsx, .json, .zip, .csv, .tsv)
   const excelNameInput = el("input", { type: "text", className: "form-control", placeholder: "VD: Kho Khoa Dược · Quý 1/2027", maxlength: 100 });
   const excelInput = el("input", { type: "file", accept: ".xlsx,.json,.zip,.csv,.tsv", className: "form-control", required: true });
   const excelFeedback = el("div", { className: "small mt-2" });
   const excelQualityHost = el("div", { className: "mt-3" });
   const previewBtn = el(
     "button",
-    { type: "button", className: "btn btn-outline-primary", disabled: !canUpload },
+    { type: "button", className: "btn btn-outline-secondary", disabled: !canUpload },
     icon("bi-search", "me-1"),
-    "Kiểm tra & Xem trước"
+    "Kiểm tra tệp"
   );
   const excelBtn = el(
     "button",
-    { type: "submit", className: "btn btn-success", disabled: !canUpload },
+    { type: "submit", className: "btn btn-primary", disabled: !canUpload },
     icon("bi-cloud-upload", "me-1"),
-    "Chuẩn hóa & Lưu chính thức"
+    "Lưu dữ liệu"
   );
 
   const excelForm = el(
     "form",
     {},
     el(
-      "div",
-      { className: "alert alert-light border small py-2 mb-3 d-flex flex-wrap align-items-center gap-2" },
-      el("span", { className: "fw-semibold text-dark" }, icon("bi-magic", "me-1 text-primary"), "Tự nhận diện đa định dạng:"),
-      badge("Excel 5 bảng (.xlsx)", "success"),
-      badge("Excel 2 sheet / 1 sheet", "primary"),
-      badge("JSON HIS/ERP (.json)", "info"),
-      badge("ZIP đóng gói CSV/TSV", "secondary"),
-      badge("CSV/TSV dấu , hoặc ;", "dark")
+      "p",
+      { className: "text-muted small mb-3" },
+      "Hỗ trợ: Excel 5 bảng / 2 sheet / 1 sheet (.xlsx), JSON (.json), gói nén ZIP (.zip), hoặc CSV/TSV dấu phẩy/chấm phẩy (tối đa 20 MB)."
     ),
     el(
       "div",

@@ -19,7 +19,7 @@ def hash_token(raw_token: str) -> str:
     return hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
 
 def validate_password_strength(password: str) -> str | None:
-    """Kiểm tra độ mạnh mật khẩu chuẩn production: >=8 ký tự, có chữ hoa, chữ thường, số và ký tự đặc biệt."""
+    """Yêu cầu mật khẩu >= 8 ký tự gồm chữ hoa, chữ thường, chữ số và ký tự đặc biệt."""
     if len(password) < 8:
         return "Mật khẩu phải có tối thiểu 8 ký tự."
     if not any(ch.isupper() for ch in password):

@@ -43,17 +43,17 @@ export function initAiChat({ getContext }) {
   root.id = "ai-chat-root";
   root.className = "ai-chat-root";
   root.innerHTML = `
-    <button type="button" class="ai-chat-fab" id="ai-chat-fab" aria-label="Mở Trợ lý AI" title="Trợ lý AI Dự trù Kho">
-      <i class="bi bi-stars ai-chat-fab-icon"></i>
-      <span class="ai-chat-fab-label d-none d-sm-inline">Trợ lý AI</span>
+    <button type="button" class="ai-chat-fab" id="ai-chat-fab" aria-label="Mở khung tra cứu nhanh" title="Tra cứu nhanh dữ liệu kho">
+      <i class="bi bi-chat-left-text ai-chat-fab-icon"></i>
+      <span class="ai-chat-fab-label d-none d-sm-inline">Tra cứu nhanh</span>
     </button>
 
-    <section class="ai-chat-panel d-none" id="ai-chat-panel" role="dialog" aria-label="Trợ lý AI Dự trù Kho">
+    <section class="ai-chat-panel d-none" id="ai-chat-panel" role="dialog" aria-label="Tra cứu nhanh dữ liệu kho">
       <header class="ai-chat-header">
         <div class="d-flex align-items-center gap-2 min-w-0">
-          <div class="ai-chat-avatar"><i class="bi bi-stars"></i></div>
+          <div class="ai-chat-avatar"><i class="bi bi-chat-left-text"></i></div>
           <div class="min-w-0">
-            <div class="fw-bold small text-truncate">Trợ lý AI Dự trù Kho</div>
+            <div class="fw-bold small text-truncate">Tra cứu dữ liệu kho</div>
             <div class="ai-chat-mode" id="ai-chat-mode">
               <span class="ai-mode-dot" id="ai-mode-dot"></span>
               <span id="ai-mode-text">Đang kiểm tra…</span>
@@ -117,10 +117,10 @@ export function initAiChat({ getContext }) {
   function updateModeBadge(mode, model) {
     if (mode === "gemini") {
       modeDot.className = "ai-mode-dot is-gemini";
-      modeText.textContent = `Gemini AI (${model || "gemini-2.5-flash"})`;
+      modeText.textContent = `Gemini (${model || "gemini-2.5-flash"})`;
     } else {
       modeDot.className = "ai-mode-dot is-local";
-      modeText.textContent = "Trợ lý nội bộ (dữ liệu kho trực tiếp)";
+      modeText.textContent = "Chế độ nội bộ";
     }
   }
 
@@ -186,7 +186,7 @@ export function initAiChat({ getContext }) {
     history = [];
     appendMessage(
       "assistant",
-      "Xin chào! Mình là **Trợ lý AI Dự trù Kho**.\nMình đọc trực tiếp dữ liệu bộ kho bạn đang xem để giải đáp nhanh về:\n- **Ngân sách dự trù** & mức tiết kiệm phương án C so với A\n- **Cảnh báo lô cận hạn / nguy cơ tồn dư** theo FEFO\n- **Gợi ý nhập hàng** từng mã vật tư (ví dụ: *Phân tích mã VT01*)"
+      "Nhập câu hỏi về bộ dữ liệu đang mở (ví dụ: ngân sách dự trù, lô cận hạn/tồn dư, gợi ý nhập theo mã `VT01`) hoặc chọn nhanh bên dưới."
     );
     renderSuggestions(DEFAULT_SUGGESTIONS);
   }

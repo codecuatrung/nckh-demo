@@ -61,7 +61,7 @@ export function renderOverview(overview, ctx) {
           ),
           heroExcelBtn,
           heroPdfBtn,
-          el("a", { href: "#input", className: "btn btn-sm btn-outline-light" }, icon("bi-cloud-arrow-up", "me-1"), "Nạp dữ liệu 5 bảng"),
+          el("a", { href: "#input", className: "btn btn-sm btn-outline-light" }, icon("bi-cloud-arrow-up", "me-1"), "Nạp dữ liệu"),
           el("a", { href: "#usability", className: "btn btn-sm btn-outline-light" }, icon("bi-clipboard2-check", "me-1"), "Thử nghiệm SUS")
         )
       ),
@@ -340,7 +340,7 @@ export function renderOverview(overview, ctx) {
   );
 
   const execHost = el("div", { className: "mt-3" });
-  apiPost(`${ctx.dataset}/analytics/executive`, ctx.configurations || {})
+  apiPost(`${ds}/analytics/executive`, ctx.getConfigs())
     .then((exec) => {
       if (!exec) return;
       const hs = exec.healthScore;
@@ -367,8 +367,8 @@ export function renderOverview(overview, ctx) {
       });
 
       const healthCard = card({
-        title: "Điểm Sức khỏe Kho Tổng hợp",
-        subtitle: "Đánh giá đa chiều: Hạn dùng · Độ phủ · Ngân sách · Dữ liệu ML",
+        title: "Chỉ số sức khỏe kho",
+        subtitle: "Hạn dùng · Độ phủ · Ngân sách · Dữ liệu",
         actions: badge(`${hs.total}/100 · ${hs.grade}`, hs.variant),
         body: el("div", {}, ...pillars),
       });
@@ -394,8 +394,8 @@ export function renderOverview(overview, ctx) {
         : emptyState("Không phát hiện tuần tiêu thụ đột biến bất thường trong 26 tuần gần đây.", "bi-shield-check");
 
       const anomalyCard = card({
-        title: "Phát hiện Bất thường Nhu cầu (Modified Z-Score)",
-        subtitle: "Cảnh báo sớm tuần tăng vọt hoặc đứt nguồn cung bất thường",
+        title: "Bất thường tiêu thụ (26 tuần gần đây)",
+        subtitle: "Phát hiện tuần tăng/giảm đột biến theo Modified Z-Score",
         body: anomalyBody,
       });
 
@@ -409,8 +409,8 @@ export function renderOverview(overview, ctx) {
       }));
       const abcCard = card({
         className: "mt-3",
-        title: "Ma trận ABC-XYZ-FEFO · Chiến lược Tồn kho theo Vật tư",
-        subtitle: `Tổng giá trị tiêu thụ ước tính/năm: ${money(exec.abcXyz?.totalAnnualValue || 0)}`,
+        title: "Phân nhóm ABC-XYZ theo vật tư",
+        subtitle: `Giá trị tiêu thụ ước tính/năm: ${money(exec.abcXyz?.totalAnnualValue || 0)}`,
         body: resultTable(abcRows),
       });
 

@@ -62,7 +62,6 @@ def backtest(history, weeks, periods, *, params: dict | None = None, include_sce
     if include_scenarios:
         q_low, q_high = residual_quantiles(history[:split], weeks[:split], params=params)
 
-    # Tiền tính toán toàn bộ ma trận đặc trưng 1 lần duy nhất thay vì tính lại theo từng tuần kiểm tra
     feat_start = min(12, max(1, split - 4))
     all_x = np.asarray([features(history[:i], weeks[i]) for i in range(feat_start, n)], dtype=float)
     all_y = np.asarray(history[feat_start:n], dtype=float)
@@ -169,7 +168,6 @@ def bootstrap_mae_difference(rows, baseline=None):
     block = min(4, n)
     blocks = np.array([difference[i : i + block] for i in range(n - block + 1)], dtype=float)
     count = ceil(n / block)
-    # Vector hóa toàn bộ 2000 lần rút mẫu khối thay vì vòng lặp Python
     indices = rng.integers(0, len(blocks), size=(2000, count))
     sampled = blocks[indices].reshape(2000, count * block)[:, :n]
     samples = sampled.mean(axis=1)

@@ -95,19 +95,9 @@ export function createBudgetComparisonChart(budgetSummary) {
         ctx.fillRect(left + slot * idx + 4, top - 6, slot - 8, chartH + 10);
       }
 
-      const grad = ctx.createLinearGradient(0, y, 0, bottom);
-      grad.addColorStop(0, b.color);
-      grad.addColorStop(1, b.gradEnd);
-      ctx.save();
-      if (isHover) {
-        ctx.shadowColor = "rgba(15, 23, 42, 0.22)";
-        ctx.shadowBlur = 12;
-        ctx.shadowOffsetY = 4;
-      }
-      ctx.fillStyle = grad;
-      roundTopRect(ctx, x, y, barW, h, 8);
+      ctx.fillStyle = isHover ? b.gradEnd : b.color;
+      roundTopRect(ctx, x, y, barW, h, 5);
       ctx.fill();
-      ctx.restore();
 
       ctx.fillStyle = "#0f172a";
       ctx.font = `${isHover ? "800" : "700"} 12px Segoe UI, system-ui, sans-serif`;

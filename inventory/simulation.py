@@ -12,7 +12,7 @@ from inventory.replenishment import purchase
 from inventory.stock import Lot, advance
 
 def _rolling_multi_step_forecasts(history, weeks, start: int, horizon: int) -> list[list[float]]:
-    """Tiền tính ma trận đặc trưng 1 lần cho toàn bộ các điểm gốc mô phỏng (tăng tốc rõ rệt)."""
+    """Dự báo nhiều bước theo từng điểm gốc trong kỳ mô phỏng."""
     n = len(history)
     if start >= n or horizon <= 0:
         return []
@@ -102,7 +102,6 @@ def sensitivity_analysis(history, weeks, periods, opening_qty, lead, pack, reser
     max_lead = min(8, lead + 1)
     max_shelf = min(52, shelf + 4)
     max_horizon = max_lead + max_shelf + 1
-    # Tính dự báo 1 lần duy nhất rồi tái sử dụng cho toàn bộ lưới độ nhạy (rất nhanh!)
     cached_preds = _rolling_multi_step_forecasts(history, weeks, start, max_horizon)
 
     def _run(l_val, r_val, s_val):

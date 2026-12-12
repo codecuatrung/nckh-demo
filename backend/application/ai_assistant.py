@@ -256,7 +256,7 @@ def _local_answer(
     if any(kw in norm for kw in ("het han", "can han", "rui ro", "ton du", "lo nao", "canh bao", "fefo", "hsd")):
         if not risky_items:
             return (
-                "**Tình trạng hạn dùng hiện tại rất ổn định:** Không phát hiện mã vật tư nào có lô cận hạn hoặc nguy cơ tồn dư hết hạn theo kịch bản cơ sở.",
+                "**Tình trạng hạn dùng:** Không có lô cận hạn hoặc nguy cơ tồn dư hết hạn theo kịch bản cơ sở.",
                 ["Tóm tắt ngân sách dự trù kỳ này", "Vật tư nào cần ưu tiên đặt hàng ngay?"],
             )
         lines = [
