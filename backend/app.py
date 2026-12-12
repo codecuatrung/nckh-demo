@@ -13,7 +13,7 @@ from backend.infrastructure.app_db import AppDatabase
 from backend.infrastructure.logging_setup import configure_logging
 from backend.settings import AppSettings, VERSION
 from backend.web.middleware import register_handlers
-from backend.web.routers import admin, ai, auth, datasets, planning, research, system, usability
+from backend.web.routers import admin, ai, analytics, auth, datasets, planning, research, system, usability
 from config import APP_TITLE
 
 def create_app(settings: AppSettings | None = None) -> FastAPI:
@@ -52,6 +52,7 @@ def create_app(settings: AppSettings | None = None) -> FastAPI:
     app.include_router(admin.router)
     app.include_router(usability.router)
     app.include_router(ai.router)
+    app.include_router(analytics.router)
     app.include_router(datasets.build_router("/api/v1"))
     app.include_router(research.build_router("/api/v1"))
     app.include_router(planning.build_router("/api/v1"))

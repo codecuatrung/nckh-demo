@@ -1,7 +1,17 @@
 /** Shell ứng dụng Hệ thống Dự báo Nhu cầu và Hỗ trợ Nhập Vật tư Tiêu hao. */
 
 import { initAiChat } from "/js/ai-chat.js";
-import { apiGet, apiPatch, apiPost, apiPut, getToken, setToken } from "/js/api.js";
+import {
+  apiGet,
+  apiPatch,
+  apiPost,
+  apiPut,
+  clearSession,
+  getRefreshToken,
+  getToken,
+  setRefreshToken,
+  setToken,
+} from "/js/api.js";
 import { renderAuditLogs, renderDatasetsManage, renderRoles, renderUsers } from "/js/page-admin.js";
 import { renderAnalysis, renderSensitivity } from "/js/page-analytics.js";
 import { renderInput, renderSettings } from "/js/page-data.js";
@@ -282,9 +292,14 @@ function renderUserMenu() {
           type: "button",
           className: "dropdown-item text-danger",
           onClick: async () => {
-            setToken("");
+            try {
+              await apiPost("auth/logout", { refreshToken: getRefreshToken() || null });
+            } catch {
+              // ignore network errors on logout
+            }
+            clearSession();
             await loadMe();
-            toast("Đã đăng xuất.", "secondary");
+            toast("Đã đăng xuất an toàn và thu hồi phiên trên máy chủ.", "secondary");
             render();
           },
         },
@@ -359,7 +374,7 @@ async function loadMe() {
     state.user = await apiGet("me");
   } catch (err) {
     if (err.status === 401) {
-      setToken("");
+      clearSession();
       state.user = await apiGet("me").catch(() => state.user);
     }
   }
@@ -582,6 +597,7 @@ $("login-form").addEventListener("submit", async (e) => {
   try {
     const res = await apiPost("auth/login", payload);
     setToken(res.accessToken);
+    setRefreshToken(res.refreshToken || "");
     await loadMe();
     getModal(loginModalEl)?.hide();
     toast(`Xin chào, ${res.user.displayName}!`);
@@ -602,7 +618,7 @@ $("password-form").addEventListener("submit", async (e) => {
   try {
     await apiPost("auth/change-password", payload);
     getModal(passwordModalEl)?.hide();
-    setToken("");
+    clearSession();
     await loadMe();
     toast("Đã đổi mật khẩu. Vui lòng đăng nhập lại.", "info");
     render();

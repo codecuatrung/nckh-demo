@@ -43,15 +43,20 @@ def _sanitize_request_id(raw: str | None) -> str:
         return raw.strip()
     return uuid.uuid4().hex[:12]
 
-def _apply_security_headers(response, path: str, rid: str, duration_ms: float | None = None) -> None:
+def _apply_security_headers(response, request: Request, rid: str, duration_ms: float | None = None) -> None:
+    path = request.url.path
     response.headers["X-Request-Id"] = rid
     if duration_ms is not None:
         response.headers["X-Process-Time-Ms"] = f"{duration_ms:.1f}"
         response.headers["Server-Timing"] = f"app;dur={duration_ms:.1f}"
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("X-Permitted-Cross-Domain-Policies", "none")
     response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
     response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+    is_https = request.url.scheme == "https" or request.headers.get("x-forwarded-proto", "").lower() == "https"
+    if is_https:
+        response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
     if not path.startswith(("/docs", "/redoc", "/openapi.json")):
         response.headers.setdefault("Content-Security-Policy", _APP_CSP)
     if path.startswith(_NO_STORE_PREFIXES):
@@ -80,6 +85,18 @@ def register_handlers(app: FastAPI) -> None:
         rid = _sanitize_request_id(request.headers.get("x-request-id"))
         token = request_id.set(rid)
         started = time.perf_counter()
+        max_bytes = getattr(request.app.state.settings, "max_upload_mb", 20) * 1024 * 1024
+        content_len = request.headers.get("content-length")
+        if content_len and content_len.isdigit() and int(content_len) > max_bytes:
+            resp = problem(
+                413,
+                "Dữ liệu tải lên quá lớn",
+                f"Kích thước yêu cầu vượt quá giới hạn tối đa {max_bytes // (1024 * 1024)} MB của máy chủ.",
+                request.url.path,
+            )
+            _apply_security_headers(resp, request, rid, 0.0)
+            request_id.reset(token)
+            return resp
         try:
             response = await call_next(request)
         except Exception:
@@ -91,7 +108,7 @@ def register_handlers(app: FastAPI) -> None:
             request_id.reset(token)
             raise
         duration = round((time.perf_counter() - started) * 1000, 1)
-        _apply_security_headers(response, request.url.path, rid, duration)
+        _apply_security_headers(response, request, rid, duration)
         if request.url.path.startswith("/api/") or request.url.path.startswith("/health"):
             log_extra = {
                 "method": request.method,

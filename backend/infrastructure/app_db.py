@@ -130,6 +130,25 @@ MIGRATIONS: tuple[str, ...] = (
         PRIMARY KEY (dataset_id, code)
     );
     """,
+    """
+    CREATE TABLE IF NOT EXISTS revoked_tokens (
+        jti TEXT PRIMARY KEY,
+        expires_at INTEGER NOT NULL,
+        revoked_utc TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS ix_revoked_tokens_exp ON revoked_tokens(expires_at);
+    CREATE TABLE IF NOT EXISTS refresh_tokens (
+        token_hash TEXT PRIMARY KEY,
+        username TEXT NOT NULL,
+        family_id TEXT NOT NULL,
+        expires_at INTEGER NOT NULL,
+        revoked INTEGER NOT NULL DEFAULT 0,
+        created_utc TEXT NOT NULL,
+        ip TEXT
+    );
+    CREATE INDEX IF NOT EXISTS ix_refresh_user ON refresh_tokens(username, revoked);
+    CREATE INDEX IF NOT EXISTS ix_refresh_family ON refresh_tokens(family_id);
+    """,
 )
 
 def utcnow() -> str:
@@ -180,6 +199,8 @@ class AppDatabase:
             "custom_lots",
             "custom_transactions",
             "item_settings",
+            "revoked_tokens",
+            "refresh_tokens",
         )
         with self.connect() as connection:
             schema_version = int(connection.execute("PRAGMA user_version").fetchone()[0])
@@ -249,6 +270,57 @@ class AppDatabase:
         with self.connect() as connection:
             return connection.execute(
                 "SELECT COUNT(*) FROM users WHERE role = 'admin' AND is_active = 1").fetchone()[0]
+
+    # ----- Quản lý phiên JWT bị thu hồi & Refresh Token Rotation -----------------------------
+    def revoke_jti(self, jti: str, expires_at: int) -> None:
+        if not jti:
+            return
+        with self.connect() as connection:
+            connection.execute(
+                "INSERT OR REPLACE INTO revoked_tokens (jti, expires_at, revoked_utc) VALUES (?, ?, ?)",
+                (jti, int(expires_at), utcnow()),
+            )
+
+    def is_jti_revoked(self, jti: str | None) -> bool:
+        if not jti:
+            return False
+        with self.connect() as connection:
+            row = connection.execute("SELECT 1 FROM revoked_tokens WHERE jti = ?", (jti,)).fetchone()
+        return row is not None
+
+    def store_refresh_token(self, token_hash: str, username: str, family_id: str, expires_at: int, ip: str | None) -> None:
+        with self.connect() as connection:
+            connection.execute(
+                """INSERT INTO refresh_tokens (token_hash, username, family_id, expires_at, revoked, created_utc, ip)
+                   VALUES (?, ?, ?, ?, 0, ?, ?)""",
+                (token_hash, username, family_id, int(expires_at), utcnow(), ip),
+            )
+
+    def get_refresh_token(self, token_hash: str) -> dict | None:
+        with self.connect() as connection:
+            row = connection.execute(
+                "SELECT * FROM refresh_tokens WHERE token_hash = ?", (token_hash,)
+            ).fetchone()
+        return dict(row) if row else None
+
+    def revoke_refresh_token(self, token_hash: str) -> None:
+        with self.connect() as connection:
+            connection.execute("UPDATE refresh_tokens SET revoked = 1 WHERE token_hash = ?", (token_hash,))
+
+    def revoke_refresh_family(self, family_id: str) -> None:
+        with self.connect() as connection:
+            connection.execute("UPDATE refresh_tokens SET revoked = 1 WHERE family_id = ?", (family_id,))
+
+    def revoke_all_user_refresh_tokens(self, username: str) -> None:
+        with self.connect() as connection:
+            connection.execute(
+                "UPDATE refresh_tokens SET revoked = 1 WHERE username = ? COLLATE NOCASE", (username,)
+            )
+
+    def purge_expired_tokens(self, now_ts: int) -> None:
+        with self.connect() as connection:
+            connection.execute("DELETE FROM revoked_tokens WHERE expires_at < ?", (now_ts,))
+            connection.execute("DELETE FROM refresh_tokens WHERE expires_at < ?", (now_ts,))
 
     # ----- Nhật ký hệ thống ------------------------------------------------------------------
     def write_audit(self, *, username, action, entity=None, entity_id=None, detail=None, ip=None,

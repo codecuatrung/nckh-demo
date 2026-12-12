@@ -7,13 +7,15 @@ from fastapi.responses import Response
 
 from backend.application import datasets
 from backend.application.contracts import DatasetEdit, Upload
-from backend.application.exceptions import ValidationFailed
+from backend.application.exceptions import TooManyRequests, ValidationFailed
 from backend.application.users import Principal
 from backend.infrastructure.app_db import AppDatabase
+from backend.infrastructure.security import RateLimiter
 from backend.web.deps import client_ip, get_app_db, require_permission
 from data_pipeline.five_tables import build_sample_five_table_workbook
 
-MAX_EXCEL_BYTES = 10 * 1024 * 1024
+MAX_EXCEL_BYTES = 20 * 1024 * 1024
+_upload_rate_limiter = RateLimiter(max_requests=20, window_seconds=60)
 
 def build_router(prefix: str, *, include_in_schema: bool = True) -> APIRouter:
     router = APIRouter(prefix=prefix, tags=["Datasets"], include_in_schema=include_in_schema)
@@ -42,6 +44,55 @@ def build_router(prefix: str, *, include_in_schema: bool = True) -> APIRouter:
         db.write_audit(
             username=actor.username, action="dataset.create", entity="dataset",
             entity_id=result["id"], detail={"items": result["items"], "weeks": result["weeks"]},
+            ip=client_ip(request),
+        )
+        return result
+
+    @router.post("/datasets/ingest/preview")
+    async def preview_ingest(
+        request: Request,
+        filename: str = "",
+        name: str | None = None,
+        _: Principal = Depends(require_permission("datasets.manage")),
+    ):
+        retry = _upload_rate_limiter.check(client_ip(request) or "local")
+        if retry > 0:
+            raise TooManyRequests(f"Bạn đang tải tệp quá nhanh. Thử lại sau {retry} giây.")
+        content = await request.body()
+        if not content:
+            raise ValidationFailed("Chưa nhận được nội dung tệp tải lên.")
+        if len(content) > MAX_EXCEL_BYTES:
+            raise ValidationFailed("Tệp vượt quá giới hạn tối đa 20 MB.")
+        return datasets.preview_universal_ingest(content, filename=filename, name=name)
+
+    @router.post("/datasets/ingest", status_code=201)
+    async def ingest_dataset(
+        request: Request,
+        filename: str = "",
+        name: str | None = None,
+        actor: Principal = Depends(require_permission("datasets.manage")),
+        db: AppDatabase = Depends(get_app_db),
+    ):
+        retry = _upload_rate_limiter.check(client_ip(request) or "local")
+        if retry > 0:
+            raise TooManyRequests(f"Bạn đang tải tệp quá nhanh. Thử lại sau {retry} giây.")
+        content = await request.body()
+        if not content:
+            raise ValidationFailed("Chưa nhận được nội dung tệp tải lên.")
+        if len(content) > MAX_EXCEL_BYTES:
+            raise ValidationFailed("Tệp vượt quá giới hạn tối đa 20 MB.")
+        result = datasets.create_universal_ingest(content, filename=filename, app_db=db, name=name)
+        db.write_audit(
+            username=actor.username,
+            action="dataset.ingest",
+            entity="dataset",
+            entity_id=result["id"],
+            detail={
+                "filename": filename[:120],
+                "items": result["items"],
+                "weeks": result["weeks"],
+                "sourceKind": (result.get("metadata") or {}).get("sourceKind"),
+            },
             ip=client_ip(request),
         )
         return result

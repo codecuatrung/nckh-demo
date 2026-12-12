@@ -22,6 +22,8 @@ from backend.infrastructure.security import (
     LoginThrottle,
     TokenService,
     hash_password,
+    hash_token,
+    validate_password_strength,
     verify_password,
 )
 from backend.settings import AppSettings
@@ -61,6 +63,10 @@ class AuthService:
     def __init__(self, db: AppDatabase, settings: AppSettings):
         self.db = db
         self.settings = settings
+        if settings.strict_production and (not settings.auth_secret or len(settings.auth_secret) < 32):
+            raise RuntimeError(
+                "INVENTORY_STRICT_PRODUCTION=true yêu cầu đặt INVENTORY_AUTH_SECRET tối thiểu 32 ký tự."
+            )
         secret = settings.auth_secret or secrets.token_hex(32)
         if not settings.auth_secret:
             logger.warning("INVENTORY_AUTH_SECRET chưa đặt; dùng khóa phiên tạm trong bộ nhớ.")
@@ -70,6 +76,22 @@ class AuthService:
     def bootstrap(self) -> None:
         self.db.migrate()
         if self.db.count_users() > 0:
+            return
+        if self.settings.strict_production:
+            if not self.settings.admin_password:
+                raise RuntimeError(
+                    "INVENTORY_STRICT_PRODUCTION=true yêu cầu đặt INVENTORY_ADMIN_PASSWORD khi khởi tạo CSDL mới."
+                )
+            weak_err = validate_password_strength(self.settings.admin_password)
+            if weak_err:
+                raise RuntimeError(f"INVENTORY_ADMIN_PASSWORD chưa đạt chuẩn bảo mật: {weak_err}")
+            self.db.insert_user(
+                self.settings.admin_user,
+                "Quản trị viên",
+                "admin",
+                hash_password(self.settings.admin_password),
+            )
+            logger.info("Đã khởi tạo tài khoản quản trị ở chế độ Strict Production.", extra={"username": self.settings.admin_user})
             return
         admin_pw = self.settings.admin_password or "Admin@12345"
         editor_pw = self.settings.legacy_editor_password or "Editor@12345"
@@ -158,17 +180,108 @@ class AuthService:
         row = self.db.get_user(principal.username)
         version = row["token_version"] if row else 0
         token, expires = self.tokens.issue(principal.username, principal.role, version)
+        refresh_raw, refresh_hash, refresh_exp = self.tokens.issue_refresh(self.settings.refresh_token_days)
+        family_id = secrets.token_hex(12)
+        self.db.store_refresh_token(refresh_hash, principal.username, family_id, refresh_exp, ip)
         return {
             "accessToken": token,
+            "refreshToken": refresh_raw,
             "tokenType": "Bearer",
             "expiresAt": expires,
+            "refreshExpiresAt": refresh_exp,
             "user": principal.to_dict(),
         }
+
+    def refresh_session(self, refresh_token: str, ip: str | None = None) -> dict:
+        import time as _time
+
+        now = int(_time.time())
+        self.db.purge_expired_tokens(now)
+        token_hash = hash_token(refresh_token.strip())
+        record = self.db.get_refresh_token(token_hash)
+        if record is None:
+            raise Unauthorized("Refresh token không hợp lệ hoặc đã hết hạn.")
+        if record["revoked"]:
+            # Phát hiện tái sử dụng refresh token đã xoay vòng -> thu hồi toàn bộ chuỗi phiên!
+            self.db.revoke_refresh_family(record["family_id"])
+            self.db.write_audit(
+                username=record["username"],
+                action="auth.refresh_reuse_detected",
+                detail={"familyId": record["family_id"]},
+                ip=ip,
+                success=False,
+            )
+            raise Unauthorized("Phát hiện dấu hiệu tái sử dụng phiên cũ. Toàn bộ phiên đã bị thu hồi để bảo mật.")
+        if record["expires_at"] < now:
+            self.db.revoke_refresh_token(token_hash)
+            raise Unauthorized("Refresh token đã hết hạn. Vui lòng đăng nhập lại.")
+        row = self.db.get_user(record["username"])
+        if row is None or not row["is_active"]:
+            self.db.revoke_refresh_family(record["family_id"])
+            raise Unauthorized("Tài khoản không còn hoạt động.")
+
+        # Xoay vòng refresh token mới trong cùng family
+        self.db.revoke_refresh_token(token_hash)
+        principal = self._principal_from_row(row)
+        access_tok, expires = self.tokens.issue(principal.username, principal.role, row["token_version"])
+        new_raw, new_hash, new_exp = self.tokens.issue_refresh(self.settings.refresh_token_days)
+        self.db.store_refresh_token(new_hash, principal.username, record["family_id"], new_exp, ip)
+        self.db.write_audit(username=principal.username, action="auth.refresh", ip=ip, success=True)
+        return {
+            "accessToken": access_tok,
+            "refreshToken": new_raw,
+            "tokenType": "Bearer",
+            "expiresAt": expires,
+            "refreshExpiresAt": new_exp,
+            "user": principal.to_dict(),
+        }
+
+    def logout(
+        self,
+        bearer_token: str | None,
+        refresh_token: str | None = None,
+        *,
+        all_sessions: bool = False,
+        ip: str | None = None,
+    ) -> dict:
+        import time as _time
+
+        username = None
+        if bearer_token:
+            claims = self.tokens.verify(bearer_token)
+            if claims:
+                username = claims.get("sub")
+                jti = claims.get("jti")
+                exp = int(claims.get("exp") or (_time.time() + 3600))
+                if jti:
+                    self.db.revoke_jti(jti, exp)
+        if refresh_token:
+            rec = self.db.get_refresh_token(hash_token(refresh_token.strip()))
+            if rec:
+                username = username or rec["username"]
+                self.db.revoke_refresh_family(rec["family_id"])
+        if all_sessions and username:
+            self.db.revoke_all_user_refresh_tokens(username)
+            row = self.db.get_user(username)
+            if row:
+                # Tăng token_version để vô hiệu hóa mọi access token trên mọi thiết bị
+                self.db.update_user(username, role=row["role"])
+        if username:
+            self.db.write_audit(
+                username=username,
+                action="auth.logout",
+                detail={"allSessions": all_sessions},
+                ip=ip,
+                success=True,
+            )
+        return {"loggedOut": True, "allSessions": all_sessions}
 
     def authenticate_bearer(self, token: str) -> Principal:
         claims = self.tokens.verify(token)
         if not claims or not claims.get("sub"):
             raise Unauthorized("Phiên đăng nhập đã hết hạn hoặc không hợp lệ.")
+        if self.db.is_jti_revoked(claims.get("jti")):
+            raise Unauthorized("Phiên đăng nhập đã đăng xuất. Vui lòng đăng nhập lại.")
         username = claims["sub"]
         row = self.db.get_user(username)
         if row is not None:
@@ -192,7 +305,11 @@ class AuthService:
             raise ValidationFailed("Tài khoản từ biến môi trường không hỗ trợ đổi mật khẩu trực tuyến.")
         if not verify_password(current, row["password_hash"]):
             raise ValidationFailed("Mật khẩu hiện tại không đúng.")
+        weak_err = validate_password_strength(new)
+        if weak_err:
+            raise ValidationFailed(weak_err)
         self.db.update_user(row["username"], password_hash=hash_password(new))
+        self.db.revoke_all_user_refresh_tokens(row["username"])
         self.db.write_audit(username=actor.username, action="auth.change_password", ip=ip)
 
     # ----- Quản lý người dùng (Admin) --------------------------------------------------------
@@ -203,6 +320,9 @@ class AuthService:
                     ip: str | None = None) -> dict:
         if not permissions.is_valid_role(role):
             raise ValidationFailed("Vai trò không hợp lệ.")
+        weak_err = validate_password_strength(password)
+        if weak_err:
+            raise ValidationFailed(weak_err)
         if self.db.get_user(username) is not None:
             raise Conflict("Tên đăng nhập đã tồn tại.")
         self.db.insert_user(username, display_name.strip(), role, hash_password(password))
@@ -246,7 +366,11 @@ class AuthService:
         target = self.db.get_user(username)
         if target is None:
             raise NotFound("Không tìm thấy người dùng.")
+        weak_err = validate_password_strength(new_password)
+        if weak_err:
+            raise ValidationFailed(weak_err)
         self.db.update_user(target["username"], password_hash=hash_password(new_password))
+        self.db.revoke_all_user_refresh_tokens(target["username"])
         self.db.write_audit(
             username=actor.username, action="user.reset_password", entity="user",
             entity_id=target["username"], ip=ip,

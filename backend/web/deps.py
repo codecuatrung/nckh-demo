@@ -17,9 +17,11 @@ def get_app_db(request: Request) -> AppDatabase:
     return request.app.state.app_db
 
 def client_ip(request: Request) -> str | None:
-    forwarded = request.headers.get("x-forwarded-for")
-    if forwarded:
-        return forwarded.split(",")[0].strip()
+    trust_proxy = getattr(getattr(request.app.state, "settings", None), "trust_proxy_headers", True)
+    if trust_proxy:
+        forwarded = request.headers.get("x-forwarded-for")
+        if forwarded:
+            return forwarded.split(",")[0].strip()
     return request.client.host if request.client else None
 
 def optional_principal(

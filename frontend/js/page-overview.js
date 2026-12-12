@@ -1,5 +1,5 @@
 /** Màn hình Tổng quan kho, ngân sách dự trù và xuất báo cáo nghiên cứu. */
-import { apiDownloadPost } from "/js/api.js";
+import { apiDownloadPost, apiPost } from "/js/api.js";
 import { createBudgetComparisonChart, createItemRiskChart } from "/js/chart-overview.js";
 import { badge, card, csvButton, dataTable, downloadReportBtn, el, emptyState, format, formatDate, icon, itemLink, money, resultTable, statTile } from "/js/ui.js";
 
@@ -339,7 +339,96 @@ export function renderOverview(overview, ctx) {
     el("div", { className: "col-12 col-xl-4" }, priorityCard)
   );
 
-  const nodes = [heroBanner, kpiRow, chartsRow, statusCard, mainGrid].filter(Boolean);
+  const execHost = el("div", { className: "mt-3" });
+  apiPost(`${ctx.dataset}/analytics/executive`, ctx.configurations || {})
+    .then((exec) => {
+      if (!exec) return;
+      const hs = exec.healthScore;
+      const pillars = Object.values(hs.breakdown || {}).map((p) => {
+        const pct = Math.round((p.score / Math.max(1, p.max)) * 100);
+        return el(
+          "div",
+          { className: "mb-2" },
+          el(
+            "div",
+            { className: "d-flex justify-content-between small mb-1" },
+            el("span", { className: "fw-semibold" }, p.label),
+            el("span", { className: "mono text-muted" }, `${p.score}/${p.max} đ`)
+          ),
+          el(
+            "div",
+            { className: "progress", style: "height:7px" },
+            el("div", {
+              className: `progress-bar bg-${pct >= 80 ? "success" : pct >= 55 ? "primary" : "warning"}`,
+              style: `width:${pct}%`,
+            })
+          )
+        );
+      });
+
+      const healthCard = card({
+        title: "Điểm Sức khỏe Kho Tổng hợp",
+        subtitle: "Đánh giá đa chiều: Hạn dùng · Độ phủ · Ngân sách · Dữ liệu ML",
+        actions: badge(`${hs.total}/100 · ${hs.grade}`, hs.variant),
+        body: el("div", {}, ...pillars),
+      });
+
+      const anomalyBody = exec.anomalies?.length
+        ? el(
+            "div",
+            { className: "list-group list-group-flush" },
+            exec.anomalies.slice(0, 5).map((an) =>
+              el(
+                "div",
+                { className: "list-group-item px-0 py-2 d-flex justify-content-between align-items-start gap-2" },
+                el(
+                  "div",
+                  { className: "min-w-0" },
+                  el("div", { className: "fw-semibold small" }, an.code, " · ", an.directionLabel, " (", an.week, ")"),
+                  el("div", { className: "text-muted", style: "font-size:0.78rem" }, an.note)
+                ),
+                badge(an.severity, an.severity === "Cao" ? "danger" : "warning")
+              )
+            )
+          )
+        : emptyState("Không phát hiện tuần tiêu thụ đột biến bất thường trong 26 tuần gần đây.", "bi-shield-check");
+
+      const anomalyCard = card({
+        title: "Phát hiện Bất thường Nhu cầu (Modified Z-Score)",
+        subtitle: "Cảnh báo sớm tuần tăng vọt hoặc đứt nguồn cung bất thường",
+        body: anomalyBody,
+      });
+
+      const abcRows = (exec.abcXyz?.items || []).map((r) => ({
+        "Mã": r.code,
+        "Vật tư": r.name,
+        "Phân nhóm": r.segment,
+        "Tỷ trọng GT/năm": `${r.valueSharePct}%`,
+        "Hệ số CV": r.cv ?? "—",
+        "Chiến lược tồn kho khuyến nghị": r.strategy,
+      }));
+      const abcCard = card({
+        className: "mt-3",
+        title: "Ma trận ABC-XYZ-FEFO · Chiến lược Tồn kho theo Vật tư",
+        subtitle: `Tổng giá trị tiêu thụ ước tính/năm: ${money(exec.abcXyz?.totalAnnualValue || 0)}`,
+        body: resultTable(abcRows),
+      });
+
+      execHost.replaceChildren(
+        el(
+          "div",
+          { className: "row g-3" },
+          el("div", { className: "col-12 col-lg-5" }, healthCard),
+          el("div", { className: "col-12 col-lg-7" }, anomalyCard)
+        ),
+        abcCard
+      );
+    })
+    .catch(() => {
+      // Giữ trang Tổng quan mượt nếu phân tích điều hành đang tải
+    });
+
+  const nodes = [heroBanner, kpiRow, chartsRow, statusCard, mainGrid, execHost].filter(Boolean);
   if (qualityTable && qualityTable.length) {
     nodes.push(
       card({

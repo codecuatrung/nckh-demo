@@ -162,69 +162,158 @@ export function renderInput(ctx) {
       )
     : null;
 
-  // 1. Card nạp Excel 5 bảng chuẩn hóa (Phụ lục 2A + Bảng 15.2)
+  // 1. Card nạp dữ liệu ĐA ĐỊNH DẠNG thông minh (.xlsx 5 bảng / 2 sheet / 1 sheet, .json, .zip, .csv/.tsv)
   const excelNameInput = el("input", { type: "text", className: "form-control", placeholder: "VD: Kho Khoa Dược · Quý 1/2027", maxlength: 100 });
-  const excelInput = el("input", { type: "file", accept: ".xlsx", className: "form-control", required: true });
+  const excelInput = el("input", { type: "file", accept: ".xlsx,.json,.zip,.csv,.tsv", className: "form-control", required: true });
   const excelFeedback = el("div", { className: "small mt-2" });
   const excelQualityHost = el("div", { className: "mt-3" });
-  const excelBtn = el("button", { type: "submit", className: "btn btn-success", disabled: !canUpload }, icon("bi-file-earmark-spreadsheet", "me-1"), "Chuẩn hóa & Nạp Excel 5 bảng");
+  const previewBtn = el(
+    "button",
+    { type: "button", className: "btn btn-outline-primary", disabled: !canUpload },
+    icon("bi-search", "me-1"),
+    "Kiểm tra & Xem trước"
+  );
+  const excelBtn = el(
+    "button",
+    { type: "submit", className: "btn btn-success", disabled: !canUpload },
+    icon("bi-cloud-upload", "me-1"),
+    "Chuẩn hóa & Lưu chính thức"
+  );
 
   const excelForm = el(
     "form",
     {},
     el(
       "div",
+      { className: "alert alert-light border small py-2 mb-3 d-flex flex-wrap align-items-center gap-2" },
+      el("span", { className: "fw-semibold text-dark" }, icon("bi-magic", "me-1 text-primary"), "Tự nhận diện đa định dạng:"),
+      badge("Excel 5 bảng (.xlsx)", "success"),
+      badge("Excel 2 sheet / 1 sheet", "primary"),
+      badge("JSON HIS/ERP (.json)", "info"),
+      badge("ZIP đóng gói CSV/TSV", "secondary"),
+      badge("CSV/TSV dấu , hoặc ;", "dark")
+    ),
+    el(
+      "div",
       { className: "row g-3 align-items-end" },
       el("div", { className: "col-md-4" }, el("label", { className: "form-label" }, "Tên bộ dữ liệu / Kỳ kho"), excelNameInput),
-      el("div", { className: "col-md-5" }, el("label", { className: "form-label" }, "Tệp Excel 5 bảng (", el("code", {}, "DanhMucVatTu, Lo, GiaoDich..."), ")"), excelInput),
-      el("div", { className: "col-auto d-flex flex-wrap gap-2" },
+      el("div", { className: "col-md-8" }, el("label", { className: "form-label" }, "Chọn tệp dữ liệu nguồn (", el("code", {}, ".xlsx, .json, .zip, .csv, .tsv"), " · tối đa 20 MB)"), excelInput),
+      el(
+        "div",
+        { className: "col-12 d-flex flex-wrap gap-2" },
+        previewBtn,
         excelBtn,
-        el("a", { className: "btn btn-outline-secondary", href: "/api/v1/datasets/template-5-tables.xlsx", download: "mau_5_bang_phu_luc_2A.xlsx" }, icon("bi-download", "me-1"), "Tệp mẫu (.xlsx)")
+        el("a", { className: "btn btn-outline-secondary", href: "/api/v1/datasets/template-5-tables.xlsx", download: "mau_5_bang_phu_luc_2A.xlsx" }, icon("bi-download", "me-1"), "Tệp mẫu 5 bảng (.xlsx)")
       )
     ),
     excelFeedback,
     excelQualityHost
   );
 
-  excelForm.addEventListener("submit", async (e) => {
-    e.preventDefault();
+  function buildIngestQs(file) {
+    const params = new URLSearchParams();
+    if (file?.name) params.set("filename", file.name);
+    const dsName = excelNameInput.value.trim();
+    if (dsName) params.set("name", dsName);
+    const str = params.toString();
+    return str ? `?${str}` : "";
+  }
+
+  previewBtn.addEventListener("click", async () => {
     const file = excelInput.files[0];
-    if (!file) return;
+    if (!file) {
+      excelFeedback.className = "small text-danger mt-2";
+      excelFeedback.textContent = "Hãy chọn một tệp dữ liệu trước khi kiểm tra.";
+      return;
+    }
+    previewBtn.disabled = true;
     excelBtn.disabled = true;
     excelFeedback.className = "small text-muted mt-2";
-    excelFeedback.textContent = "Đang chuẩn hóa 5 bảng và kiểm tra cân bằng xuất–nhập–tồn…";
+    excelFeedback.textContent = "Đang phân tích cấu trúc tệp và kiểm tra chất lượng dữ liệu (Dry-run)…";
     excelQualityHost.replaceChildren();
     try {
-      const dsName = excelNameInput.value.trim();
-      const qs = dsName ? `?name=${encodeURIComponent(dsName)}` : "";
-      const result = await apiUploadBinary(`datasets/upload-excel${qs}`, file);
-      excelFeedback.className = "small text-success mt-2";
-      excelFeedback.textContent = `Nạp thành công "${result.name || result.id.slice(0, 8)}" (${result.items} mã · ${result.weeks} tuần).`;
-      toast("Đã chuẩn hóa và lưu bộ dữ liệu kho mới.");
-      if (result.metadata?.qualityTable) {
-        const openBtn = el(
-          "button",
-          { type: "button", className: "btn btn-sm btn-primary mb-2", onClick: () => ctx.switchDataset(result.id, result.name) },
-          icon("bi-arrow-right-circle", "me-1"),
-          "Mở bộ dữ liệu này ngay"
-        );
+      const res = await apiUploadBinary(`datasets/ingest/preview${buildIngestQs(file)}`, file);
+      excelFeedback.className = "small text-primary mt-2 fw-semibold";
+      excelFeedback.textContent = `Hợp lệ · ${res.formatLabel} · ${res.items} mã · ${res.weeks} tuần (${res.weekRange?.start || ""} → ${res.weekRange?.end || ""}) · ${res.lots} lô.`;
+      if (res.warnings?.length) {
         excelQualityHost.append(
-          openBtn,
-          el("h3", { className: "h6" }, "Bảng 15.2 · Kết quả kiểm tra chất lượng dữ liệu"),
-          resultTable(result.metadata.qualityTable)
+          el(
+            "div",
+            { className: "alert alert-warning py-2 small mb-2" },
+            el("div", { className: "fw-semibold mb-1" }, "Cảnh báo chuẩn hóa tự động:"),
+            ...res.warnings.map((w) => el("div", {}, "• ", w))
+          )
         );
-        if (result.metadata.discrepancies?.length) {
-          excelQualityHost.append(
-            el("h4", { className: "h6 mt-3 text-warning" }, `Nhật ký sai lệch cần truy vết (${result.metadata.discrepancies.length})`),
-            resultTable(result.metadata.discrepancies.slice(0, 20))
-          );
-        }
+      }
+      if (res.qualityTable?.length) {
+        excelQualityHost.append(
+          el("h3", { className: "h6" }, "Báo cáo chất lượng dữ liệu đầu vào"),
+          resultTable(res.qualityTable)
+        );
+      }
+      if (res.sampleItems?.length) {
+        excelQualityHost.append(
+          el("h4", { className: "h6 mt-3" }, "Xem trước mẫu vật tư"),
+          resultTable(
+            res.sampleItems.map((s) => ({
+              "Mã": s.code,
+              "Tên": s.name,
+              "Tổng nhu cầu": format(s.totalDemand),
+              "TB/tuần": format(s.weeklyMean, 1),
+              "Số lô": s.lots,
+              "Tồn kho": format(s.stockQty),
+            }))
+          )
+        );
       }
     } catch (err) {
       excelFeedback.className = "small text-danger mt-2";
       excelFeedback.textContent = err.message;
     } finally {
-      excelBtn.disabled = false;
+      previewBtn.disabled = !canUpload;
+      excelBtn.disabled = !canUpload;
+    }
+  });
+
+  excelForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const file = excelInput.files[0];
+    if (!file) return;
+    previewBtn.disabled = true;
+    excelBtn.disabled = true;
+    excelFeedback.className = "small text-muted mt-2";
+    excelFeedback.textContent = "Đang chuẩn hóa và lưu chính thức bộ dữ liệu kho…";
+    excelQualityHost.replaceChildren();
+    try {
+      const result = await apiUploadBinary(`datasets/ingest${buildIngestQs(file)}`, file);
+      excelFeedback.className = "small text-success mt-2 fw-semibold";
+      excelFeedback.textContent = `Đã lưu thành công "${result.name || result.id.slice(0, 8)}" (${result.items} mã · ${result.weeks} tuần).`;
+      toast("Đã chuẩn hóa và lưu bộ dữ liệu kho mới.");
+      const openBtn = el(
+        "button",
+        { type: "button", className: "btn btn-sm btn-primary mb-2", onClick: () => ctx.switchDataset(result.id, result.name) },
+        icon("bi-arrow-right-circle", "me-1"),
+        "Mở bộ dữ liệu này ngay"
+      );
+      excelQualityHost.append(openBtn);
+      if (result.metadata?.qualityTable) {
+        excelQualityHost.append(
+          el("h3", { className: "h6" }, "Bảng 15.2 · Kết quả kiểm tra chất lượng dữ liệu"),
+          resultTable(result.metadata.qualityTable)
+        );
+      }
+      if (result.metadata?.discrepancies?.length) {
+        excelQualityHost.append(
+          el("h4", { className: "h6 mt-3 text-warning" }, `Nhật ký sai lệch cần truy vết (${result.metadata.discrepancies.length})`),
+          resultTable(result.metadata.discrepancies.slice(0, 20))
+        );
+      }
+    } catch (err) {
+      excelFeedback.className = "small text-danger mt-2";
+      excelFeedback.textContent = err.message;
+    } finally {
+      previewBtn.disabled = !canUpload;
+      excelBtn.disabled = !canUpload;
     }
   });
 

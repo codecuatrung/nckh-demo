@@ -14,6 +14,24 @@ import time
 PBKDF2_ITERATIONS = 310_000
 _MAX_TRACKED_KEYS = 10_000
 
+def hash_token(raw_token: str) -> str:
+    """Băm SHA-256 cho refresh token trước khi lưu DB (không bao giờ lưu token gốc)."""
+    return hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+
+def validate_password_strength(password: str) -> str | None:
+    """Kiểm tra độ mạnh mật khẩu chuẩn production: >=8 ký tự, có chữ hoa, chữ thường, số và ký tự đặc biệt."""
+    if len(password) < 8:
+        return "Mật khẩu phải có tối thiểu 8 ký tự."
+    if not any(ch.isupper() for ch in password):
+        return "Mật khẩu cần có ít nhất 1 chữ cái viết hoa (A-Z)."
+    if not any(ch.islower() for ch in password):
+        return "Mật khẩu cần có ít nhất 1 chữ cái viết thường (a-z)."
+    if not any(ch.isdigit() for ch in password):
+        return "Mật khẩu cần có ít nhất 1 chữ số (0-9)."
+    if not any(not ch.isalnum() for ch in password):
+        return "Mật khẩu cần có ít nhất 1 ký tự đặc biệt (ví dụ: @, #, !, $)."
+    return None
+
 def _b64(data: bytes) -> str:
     return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
 
@@ -65,6 +83,11 @@ class TokenService:
         )
         signature = hmac.new(self._key, signing_input.encode(), hashlib.sha256).digest()
         return signing_input + "." + _b64(signature), expires
+
+    def issue_refresh(self, days: int = 7) -> tuple[str, str, int]:
+        raw = secrets.token_urlsafe(48)
+        expires = int(time.time()) + max(1, days) * 86400
+        return raw, hash_token(raw), expires
 
     def verify(self, token: str) -> dict | None:
         if not token or len(token) > 4096:

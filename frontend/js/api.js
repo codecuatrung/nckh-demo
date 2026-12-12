@@ -1,6 +1,7 @@
 /** HTTP client cho /api/v1/* kèm Bearer token, upload binary (.xlsx), tải file (.xlsx/.pdf) và lỗi RFC 9457. */
 
 const TOKEN_KEY = "vattutieuhao.accessToken";
+const REFRESH_KEY = "vattutieuhao.refreshToken";
 
 export function getToken() {
   try {
@@ -17,6 +18,56 @@ export function setToken(token) {
   } catch {
     // ignore storage errors in private mode
   }
+}
+
+export function getRefreshToken() {
+  try {
+    return sessionStorage.getItem(REFRESH_KEY) || "";
+  } catch {
+    return "";
+  }
+}
+
+export function setRefreshToken(token) {
+  try {
+    if (token) sessionStorage.setItem(REFRESH_KEY, token);
+    else sessionStorage.removeItem(REFRESH_KEY);
+  } catch {
+    // ignore storage errors in private mode
+  }
+}
+
+export function clearSession() {
+  setToken("");
+  setRefreshToken("");
+}
+
+let refreshPromise = null;
+async function tryRefreshSession() {
+  const refresh = getRefreshToken();
+  if (!refresh) return false;
+  if (!refreshPromise) {
+    refreshPromise = fetch("/api/v1/auth/refresh", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ refreshToken: refresh }),
+    })
+      .then(async (res) => {
+        if (!res.ok) {
+          clearSession();
+          return false;
+        }
+        const data = await res.json();
+        setToken(data.accessToken || "");
+        setRefreshToken(data.refreshToken || "");
+        return Boolean(data.accessToken);
+      })
+      .catch(() => false)
+      .finally(() => {
+        refreshPromise = null;
+      });
+  }
+  return refreshPromise;
 }
 
 function authHeaders(extra = {}) {
@@ -45,7 +96,7 @@ async function parseError(response) {
   return error;
 }
 
-export async function request(path, { method = "GET", body, auth = true } = {}) {
+export async function request(path, { method = "GET", body, auth = true, _retried = false } = {}) {
   const headers = auth ? authHeaders() : {};
   if (body !== undefined) headers["Content-Type"] = "application/json";
   const url = path.startsWith("/") ? path : "/api/v1/" + path;
@@ -60,6 +111,10 @@ export async function request(path, { method = "GET", body, auth = true } = {}) 
     const error = new Error("Không kết nối được máy chủ. Hãy thử lại.");
     error.status = 0;
     throw error;
+  }
+  if (response.status === 401 && auth && !_retried && !url.includes("/auth/")) {
+    const refreshed = await tryRefreshSession();
+    if (refreshed) return request(path, { method, body, auth, _retried: true });
   }
   if (!response.ok) throw await parseError(response);
   return response.json().catch(() => null);

@@ -13,6 +13,7 @@ from backend.infrastructure.app_db import AppDatabase
 from backend.infrastructure.sqlserver import dataset_store
 from data_pipeline.csv_import import read_csv_files
 from data_pipeline.five_tables import parse_five_table_excel
+from data_pipeline.ingestion import ingest_flexible_source
 from demo_data.sample import ITEMS, demo
 from inventory.reviews import dataset_id
 from inventory.stock import Lot
@@ -302,6 +303,40 @@ def create(demand_csv: str, lots_csv: str, app_db: AppDatabase | None = None, *,
             metadata=meta,
         )
     return {"id": identifier, "name": meta.get("name"), "items": len(demand), "weeks": len(weeks), "metadata": meta}
+
+def preview_universal_ingest(content: bytes, *, filename: str = "", name: str | None = None) -> dict:
+    """Chế độ xem trước (dry-run): kiểm tra định dạng, chất lượng & cảnh báo trước khi lưu chính thức."""
+    try:
+        parsed = ingest_flexible_source(content, filename=filename, dataset_name=name)
+    except ValueError as error:
+        raise ValidationFailed(str(error)) from error
+    return {
+        "valid": True,
+        "datasetName": parsed["metadata"]["name"],
+        "detectedFormat": parsed["detectedFormat"],
+        "formatLabel": parsed["formatLabel"],
+        "items": parsed["itemCount"],
+        "weeks": parsed["weekCount"],
+        "lots": parsed["lotCount"],
+        "weekRange": parsed["weekRange"],
+        "warnings": parsed["warnings"],
+        "qualityTable": parsed["metadata"]["qualityTable"],
+        "sampleItems": parsed["sampleItems"],
+    }
+
+def create_universal_ingest(
+    content: bytes,
+    *,
+    filename: str = "",
+    app_db: AppDatabase | None = None,
+    name: str | None = None,
+) -> dict:
+    """Nạp và lưu chính thức bộ dữ liệu từ mọi định dạng (.xlsx, .json, .zip, .csv/.tsv)."""
+    try:
+        parsed = ingest_flexible_source(content, filename=filename, dataset_name=name)
+    except ValueError as error:
+        raise ValidationFailed(str(error)) from error
+    return create(parsed["demandCsv"], parsed["lotsCsv"], app_db=app_db, metadata=parsed["metadata"], name=name)
 
 def create_from_five_tables(content: bytes, app_db: AppDatabase | None = None, *, name: str | None = None) -> dict:
     try:
