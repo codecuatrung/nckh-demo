@@ -1,4 +1,4 @@
-"""Mô hình phân quyền theo màn hình chức năng và vai trò (theo hướng LabMonitoring ADR-0011)."""
+"""Mô hình phân quyền theo màn hình chức năng và vai trò."""
 
 from __future__ import annotations
 

@@ -1,17 +1,17 @@
 # Dự báo nhu cầu và hỗ trợ nhập vật tư tiêu hao có xét hạn dùng
 
-Hệ thống dự báo nhu cầu vật tư theo tuần, cảnh báo nguy cơ tồn dư theo lô và hỗ trợ rà soát đề xuất nhập hàng. Giao diện web dùng JavaScript và FastAPI. Ứng dụng cũng có giao diện Streamlit. Luồng giám sát lấy cảm hứng từ LabMonitoring, từ tổng quan kho đến cảnh báo chi tiết và lưu quyết định xử lý.
+Hệ thống dự báo nhu cầu vật tư theo tuần, cảnh báo nguy cơ tồn dư theo lô và hỗ trợ rà soát đề xuất nhập hàng. Giao diện web dùng JavaScript và FastAPI. Ứng dụng cũng có giao diện Streamlit. Luồng giám sát đi từ tổng quan kho đến cảnh báo chi tiết và lưu quyết định xử lý.
 
 ## Cấu trúc
 
-Hệ thống tổ chức theo mô hình phân tầng tương tự **LabMonitoring** (Web/API · Application · Infrastructure · Domain/Forecasting & Inventory) cùng giao diện quản trị Bootstrap 5 / AdminLTE 4:
+Hệ thống tổ chức theo mô hình phân tầng (Web/API · Application · Infrastructure · Domain/Forecasting & Inventory) cùng giao diện quản trị Bootstrap 5 / AdminLTE 4:
 
 | Tệp hoặc thư mục | Trách nhiệm |
 |---|---|
 | `backend/web/` | Routers `/api/v1/*`, `/health/live`, `/health/ready`, middleware request-id & lỗi chuẩn RFC 9457 (`ProblemDetails`) |
 | `backend/application/` | Nghiệp vụ lập kế hoạch, bộ dữ liệu, hồ sơ nghiên cứu, phân quyền theo màn hình/vai trò & quản lý người dùng |
 | `backend/infrastructure/` | SQLite (users + audit_logs có migration), SQL Server (bộ CSV + ResearchRuns), PBKDF2-SHA256 + JWT HS256, log JSON |
-| `frontend/` | Giao diện SPA kiểu LabMonitoring (sidebar `#1f2d3d`, topbar cảnh báo & tài khoản, bảng tiêu đề xanh `#c6efce`, Bootstrap 5.3 + Bootstrap Icons nội bộ) |
+| `frontend/` | Giao diện SPA quản trị (sidebar `#1f2d3d`, topbar cảnh báo & tài khoản, bảng tiêu đề xanh `#c6efce`, Bootstrap 5.3 + Bootstrap Icons nội bộ) |
 | `forecasting/`, `inventory/`, `data_pipeline/` | Lõi dự báo Random Forest, cấp phát FEFO, mô phỏng A/B/C và nhập CSV |
 | `app.py`, `pages/` | Giao diện Streamlit bổ sung |
 | `tests/`, `.github/workflows/ci.yml` | Kiểm thử đơn vị, kiểm thử tích hợp API & CI tự động |

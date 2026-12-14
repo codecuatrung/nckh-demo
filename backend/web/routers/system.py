@@ -1,4 +1,4 @@
-"""Endpoints hệ thống: /health/live, /health/ready và /api/v1/meta (tương tự LabMonitoring)."""
+"""Endpoints hệ thống: /health/live, /health/ready và /api/v1/meta."""
 
 from __future__ import annotations
 

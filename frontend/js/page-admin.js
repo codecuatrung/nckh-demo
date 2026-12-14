@@ -1,4 +1,4 @@
-/** Các màn hình quản trị theo chuẩn LabMonitoring: Bộ dữ liệu, Người dùng, Vai trò & quyền, Nhật ký hệ thống. */
+/** Các màn hình quản trị: Bộ dữ liệu, Người dùng, Vai trò & quyền, Nhật ký hệ thống. */
 
 import { apiGet, apiPatch, apiPost } from "/js/api.js";
 import {
@@ -302,7 +302,7 @@ export async function renderRoles(ctx) {
   return [
     card({
       title: "Ma trận phân quyền theo vai trò & màn hình",
-      subtitle: "Chặn đồng thời trên cả giao diện và API backend (tương tự LabMonitoring ADR-0011)",
+      subtitle: "Kiểm soát truy cập đồng thời trên cả giao diện và API backend",
       body: dataTable(headers, rows),
     }),
   ];
