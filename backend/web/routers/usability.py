@@ -6,11 +6,14 @@ from fastapi import APIRouter, Depends, Request
 
 from backend.application import usability
 from backend.application.contracts import SusSubmissionRequest
+from backend.application.exceptions import TooManyRequests
 from backend.application.users import Principal
 from backend.infrastructure.app_db import AppDatabase
+from backend.infrastructure.security import RateLimiter
 from backend.web.deps import client_ip, get_app_db, optional_principal
 
 router = APIRouter(prefix="/api/v1/usability", tags=["Usability & SUS"])
+_usability_rate_limiter = RateLimiter(max_requests=20, window_seconds=60)
 
 @router.get("/kit")
 def get_kit(dataset: str = "demo", db: AppDatabase = Depends(get_app_db)):
@@ -26,6 +29,10 @@ def submit_evaluation(
     actor: Principal = Depends(optional_principal),
     db: AppDatabase = Depends(get_app_db),
 ):
+    ip = client_ip(request) or "local"
+    retry_after = _usability_rate_limiter.check(ip)
+    if retry_after > 0:
+        raise TooManyRequests(f"Bạn đang gửi phiếu đánh giá quá nhanh. Vui lòng thử lại sau {retry_after} giây.")
     session = usability.submit_session(
         participant_code=payload.participantCode,
         role_title=payload.roleTitle,

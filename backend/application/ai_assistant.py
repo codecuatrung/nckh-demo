@@ -107,12 +107,43 @@ def _build_context_text(
             f"(dự trù C: {_fmt_money(it['budgetC'])}), nhóm nhu cầu: {it['demandGroup']}."
         )
 
+    exec_ana = overview.get("executiveAnalysis") or {}
+    if exec_ana:
+        abc = exec_ana.get("abcBreakdown") or {}
+        abc_a = abc.get("A") or {}
+        rs = exec_ana.get("riskSummary") or {}
+        lines.append(
+            f"ĐIỂM SỨC KHỎE KHO: {exec_ana.get('healthScore', '—')}/100 ({exec_ana.get('healthLabel', '')}) | "
+            f"Nhóm A Pareto: {abc_a.get('count', 0)} mã ({', '.join(abc_a.get('codes') or [])}) chiếm {abc_a.get('sharePct', 0)}% giá trị | "
+            f"Rủi ro thiếu hàng: {rs.get('stockoutCount', 0)} mã | Rủi ro hết hạn (CS): {rs.get('expiryRiskCount', 0)} mã ({rs.get('lossPctOfStock', 0)}% tồn kho)."
+        )
+        for insight in exec_ana.get("keyInsights") or []:
+            lines.append(f"  * Nhận định: {insight}")
+
     if detail and selected_item:
         expl = detail.get("explanation") or {}
+        deep = detail.get("deepAnalysis") or {}
         lines.append("")
         lines.append(f"CHI TIẾT VẬT TƯ ĐƯỢC QUAN TÂM ({selected_item} – {detail.get('name', '')}):")
         if expl.get("summary"):
             lines.append(f"- Căn cứ đề xuất C: {expl['summary']}")
+        if deep:
+            tr = deep.get("demandTrend") or {}
+            sb = deep.get("supplyBalance") or {}
+            ex = deep.get("expiryAnalysis") or {}
+            lines.append(
+                f"- Xu hướng nhu cầu: {tr.get('label', '—')} | Biến động: {tr.get('volatilityLevel', '—')} (CV={tr.get('cv', '—')}) | {tr.get('demandGroupNote', '')}"
+            )
+            lines.append(
+                f"- Cân đối cung–cầu ({sb.get('protectionWeeks', '—')} tuần bảo vệ): "
+                f"Nhu cầu Thấp/CS/Cao = {_fmt_num(sb.get('protectionDemandLow'), 1)}/{_fmt_num(sb.get('protectionDemandBase'), 1)}/{_fmt_num(sb.get('protectionDemandHigh'), 1)}, "
+                f"tổng yêu cầu (+dự phòng) = {_fmt_num(sb.get('totalRequirement'), 1)}, tổng nguồn cung (tồn+chờ về) = {_fmt_num(sb.get('totalSupply'))}, "
+                f"chênh lệch ròng = {_fmt_num(sb.get('netGap'), 1)}, rủi ro thiếu hàng: {sb.get('stockoutRisk', '—')}. "
+                f"{sb.get('policyComparisonNote', '')}"
+            )
+            lines.append(f"- Phân tích hạn dùng FEFO: {ex.get('summary', '—')}")
+            for rec in deep.get("recommendations") or []:
+                lines.append(f"  * Khuyến nghị [{rec.get('priority')}]: {rec.get('title')} — {rec.get('detail')}")
         lines.append(f"- Gợi ý A/B/C: {detail['suggestions']}")
         lines.append("- Danh sách lô theo thứ tự FEFO:")
         for lot in detail.get("lots", [])[:15]:
@@ -136,9 +167,10 @@ def _call_gemini(
     history: list[dict],
 ) -> str:
     system_instruction = (
-        "Bạn là Trợ lý AI chuyên trách của 'Hệ thống Dự báo Nhu cầu và Hỗ trợ Nhập Vật tư Tiêu hao có xét Hạn dùng'.\n"
+        "Bạn là Trợ lý Phân tích Chuyên sâu của 'Hệ thống Dự báo Nhu cầu và Hỗ trợ Nhập Vật tư Tiêu hao có xét Hạn dùng'.\n"
         "Nguyên tắc bắt buộc:\n"
-        "1. Trả lời bằng tiếng Việt ngắn gọn, rõ ràng, có cấu trúc (gạch đầu dòng, in đậm số liệu quan trọng).\n"
+        "1. Trả lời bằng tiếng Việt rõ ràng, mạch lạc, có cấu trúc chuyên sâu theo 4 lớp (khi phù hợp): "
+        "(a) Kết luận nhanh, (b) Số liệu định lượng & xu hướng/ABC, (c) Nguyên nhân & rủi ro (thiếu hàng / hết hạn FEFO), (d) Hành động khuyến nghị cụ thể.\n"
         "2. CHỈ sử dụng đúng số liệu từ DỮ LIỆU KHO THỜI GIAN THỰC dưới đây; tuyệt đối không bịa số liệu hoặc mã vật tư không có.\n"
         "3. Khi giải thích phương án nhập hàng: A = trung bình 4 tuần thủ công; B = dự báo Random Forest chưa xét hạn dùng; "
         "C = dự báo Random Forest kết hợp cấp phát FEFO có xét hạn dùng, quy cách đóng gói và MOQ.\n"
@@ -159,8 +191,8 @@ def _call_gemini(
         "system_instruction": {"parts": [{"text": system_instruction}]},
         "contents": contents,
         "generationConfig": {
-            "temperature": 0.3,
-            "maxOutputTokens": 900,
+            "temperature": 0.25,
+            "maxOutputTokens": 1200,
         },
     }
 
@@ -208,24 +240,38 @@ def _local_answer(
         row = next((it for it in items if it["code"] == selected_item), None)
         lots = detail.get("lots") or []
         risky_lots = [l for l in lots if (l.get("risk") or 0) > 0 or l.get("remaining", 999) <= 90]
-        expl = (detail.get("explanation") or {}).get("summary", "")
+        deep = detail.get("deepAnalysis") or {}
+        tr = deep.get("demandTrend") or {}
+        sb = deep.get("supplyBalance") or {}
+        ex = deep.get("expiryAnalysis") or {}
         sugg = detail.get("suggestions") or {}
         lines = [
-            f"**Phân tích vật tư {selected_item} – {detail.get('name', '')}**",
-            f"- **Tồn khả dụng:** {_fmt_num(row['available'] if row else 0)} đv · **Dự báo tuần tới:** {_fmt_num(row['prediction'], 1)} đv (Thấp {_fmt_num(row['predictionLow'], 1)} – Cao {_fmt_num(row['predictionHigh'], 1)})" if row else "",
-            f"- **Gợi ý đặt hàng:** Phương án A = **{_fmt_num(sugg.get('A', 0))}**, B = **{_fmt_num(sugg.get('B', 0))}**, **C (đề xuất) = {_fmt_num(sugg.get('C', 0))}** (dự trù **{_fmt_money(row['budgetC'] if row else 0)}**).",
+            f"**Phân tích chuyên sâu vật tư `{selected_item}` – {detail.get('name', '')}**",
+            f"- **Xu hướng & Đặc trưng nhu cầu:** {tr.get('label', '—')} · Biến động **{tr.get('volatilityLevel', '—')}** (CV={tr.get('cv', '—')}). {tr.get('demandGroupNote', '')}",
+            (
+                f"- **Cân đối cung – cầu ({sb.get('protectionWeeks', '—')} tuần bảo vệ):** "
+                f"Dự báo Thấp/CS/Cao = **{_fmt_num(sb.get('protectionDemandLow'), 1)} / {_fmt_num(sb.get('protectionDemandBase'), 1)} / {_fmt_num(sb.get('protectionDemandHigh'), 1)}** đv; "
+                f"tổng nguồn cung (tồn + chờ về) = **{_fmt_num(sb.get('totalSupply'))}** đv; "
+                f"độ phủ **{sb.get('coverageWeeks') if sb.get('coverageWeeks') is not None else '—'} tuần** (rủi ro thiếu hàng: **{sb.get('stockoutRisk', '—')}**)."
+            ),
+            (
+                f"- **Phương án nhập hàng:** A = {_fmt_num(sugg.get('A', 0))}, B = {_fmt_num(sugg.get('B', 0))}, "
+                f"**C (đề xuất) = {_fmt_num(sugg.get('C', 0))} đv** (dự trù **{_fmt_money(sb.get('budgetC'))}**). {sb.get('policyComparisonNote', '')}"
+            ),
+            f"- **Cấu trúc hạn dùng FEFO:** {ex.get('summary', '—')}",
         ]
-        if expl:
-            lines.append(f"- **Căn cứ:** {expl}")
         if risky_lots:
-            lines.append(f"- **Lô cần chú ý ({len(risky_lots)}/{len(lots)} lô):**")
-            for lot in risky_lots[:5]:
+            lines.append(f"- **Lô cần ưu tiên theo dõi ({len(risky_lots)}/{len(lots)} lô):**")
+            for lot in risky_lots[:4]:
                 lines.append(
                     f"  • `{lot['code']}`: tồn {_fmt_num(lot['quantity'])}, HSD `{lot['expiry']}` (còn {lot['remaining']} ngày), "
-                    f"nguy cơ hết hạn {_fmt_num(lot.get('risk'))} đv ({_fmt_money(lot.get('value'))}) — *{lot['status']}*."
+                    f"tồn dư dự kiến {_fmt_num(lot.get('risk'))} đv ({_fmt_money(lot.get('value'))}) — *{lot['status']}*."
                 )
-        else:
-            lines.append(f"- **Tình trạng lô:** Cả {len(lots)} lô hiện tại đều an toàn trong tầm dự báo.")
+        recs = deep.get("recommendations") or []
+        if recs:
+            lines.append("- **Khuyến nghị hành động:**")
+            for rec in recs[:3]:
+                lines.append(f"  • **{rec['title']}:** {rec['detail']}")
         return "\n".join(line for line in lines if line), [
             "Tóm tắt ngân sách dự trù kỳ này",
             "Lô nào có nguy cơ hết hạn cao nhất?",
@@ -314,16 +360,24 @@ def _local_answer(
             ],
         )
 
-    # 6. Mặc định: Tóm tắt tổng quan kho + hướng dẫn hỏi tiếp
+    # 6. Mặc định: Tóm tắt phân tích chuyên sâu toàn kho + hướng dẫn hỏi tiếp
+    exec_ana = overview.get("executiveAnalysis") or {}
     lines = [
-        f"**Tóm tắt nhanh kho `{overview.get('datasetName') or 'hiện tại'}` ({len(items)} mã vật tư, tuần lập kế hoạch {overview['start']}):**",
-        f"- **Tổng giá trị tồn kho:** {_fmt_money(budget['totalStockValue'])}",
-        f"- **Dự trù kinh phí (Phương án C):** **{_fmt_money(budget['budgetC'])}** (so với Phương án A: {_fmt_money(budget['budgetA'])}, tiết kiệm **{_fmt_money(budget['savingVsA'])}**)",
-        f"- **Số mã cần đặt hàng kỳ này:** **{len(order_items)}/{len(items)}** mã",
-        f"- **Cảnh báo hạn dùng:** **{len(risky_items)}** mã có lô cận hạn/nguy cơ hết hạn (tổng giá trị nguy cơ **{_fmt_money(total_risk_loss)}**)",
-        "",
-        'Bạn có thể hỏi cụ thể theo **mã vật tư** (ví dụ: *"Phân tích mã VT01"*), hoặc chọn một câu hỏi gợi ý bên dưới.',
+        f"**Báo cáo nhanh kho `{overview.get('datasetName') or 'hiện tại'}` ({len(items)} mã, tuần {overview['start']}):**",
+        f"- **Điểm sức khỏe kho:** **{exec_ana.get('healthScore', '—')}/100** (*{exec_ana.get('healthLabel', '—')}*)",
+        f"- **Tổng giá trị tồn kho:** {_fmt_money(budget['totalStockValue'])} · **Dự trù PA C:** **{_fmt_money(budget['budgetC'])}** (chênh lệch so với PA A: **{_fmt_money(budget['savingVsA'])}**)",
     ]
+    for ins in (exec_ana.get("keyInsights") or [])[:3]:
+        lines.append(f"- {ins}")
+    p_actions = exec_ana.get("priorityActions") or []
+    if p_actions:
+        lines.append("- **Hành động ưu tiên ngay:**")
+        for act in p_actions[:3]:
+            lines.append(f"  • `{act['code']}` — **{act['title']}**: {act['detail']}")
+    lines.extend([
+        "",
+        'Bạn có thể hỏi sâu theo **mã vật tư** (ví dụ: *"Phân tích chi tiết mã VT01"*), hoặc chọn một gợi ý bên dưới.',
+    ])
     sample_code = selected_item or (items[0]["code"] if items else None)
     next_suggestions = [
         "Lô nào có nguy cơ hết hạn cao nhất?",

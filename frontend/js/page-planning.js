@@ -131,12 +131,112 @@ export async function renderOrders(detail, endpoint, ctx) {
     )
   );
 
-  // Khung giải thích quyết định minh bạch (Mục 14.9 & 14.12)
+  // Khung giải thích quyết định minh bạch & Phân tích chuyên sâu (Mục 14.9 & 14.12)
   const exp = detail.explanation;
+  const deep = detail.deepAnalysis;
   const ds = ctx.getDataset();
+  const priorityTone = (p) => (p === "urgent" ? "danger" : p === "warning" ? "warning" : "info");
+  const priorityLabel = (p) => (p === "urgent" ? "Khẩn cấp" : p === "warning" ? "Cảnh báo" : "Khuyến nghị");
+
+  const deepBlocks = deep
+    ? el(
+        "div",
+        { className: "row g-3 mt-1 mb-3" },
+        el(
+          "div",
+          { className: "col-12 col-lg-4" },
+          el(
+            "div",
+            { className: "p-3 rounded-3 border bg-light-subtle h-100" },
+            el("div", { className: "small fw-bold text-primary mb-1" }, icon("bi-graph-up", "me-1"), "1. Xu hướng & Đặc trưng nhu cầu"),
+            el("div", { className: "small fw-semibold mb-1" }, deep.demandTrend?.label || "—"),
+            el(
+              "div",
+              { className: "small text-muted mb-1" },
+              `TB 4 tuần gần nhất: ${format(deep.demandTrend?.recent4wAvg, 1)} đv/t` +
+                (deep.demandTrend?.prev12wAvg != null ? ` · Giai đoạn trước: ${format(deep.demandTrend.prev12wAvg, 1)} đv/t` : "") +
+                ` · Biến động: ${deep.demandTrend?.volatilityLevel || "—"} (CV=${deep.demandTrend?.cv ?? "—"})`
+            ),
+            el("div", { className: "text-muted", style: "font-size:0.78rem" }, deep.demandTrend?.demandGroupNote || "")
+          )
+        ),
+        el(
+          "div",
+          { className: "col-12 col-lg-4" },
+          el(
+            "div",
+            { className: "p-3 rounded-3 border bg-light-subtle h-100" },
+            el("div", { className: "small fw-bold text-success mb-1" }, icon("bi-scale", "me-1"), "2. Cân đối cung – cầu & PA C"),
+            el(
+              "div",
+              { className: "small fw-semibold mb-1" },
+              `Nhu cầu ${deep.supplyBalance?.protectionWeeks} tuần: ${format(deep.supplyBalance?.protectionDemandLow, 1)} / ${format(deep.supplyBalance?.protectionDemandBase, 1)} / ${format(deep.supplyBalance?.protectionDemandHigh, 1)} đv`
+            ),
+            el(
+              "div",
+              { className: "small text-muted mb-1" },
+              `Nguồn cung (tồn + chờ về): ${format(deep.supplyBalance?.totalSupply)} đv · Chênh lệch ròng: `,
+              el(
+                "strong",
+                { className: (deep.supplyBalance?.netGap || 0) > 0 ? "text-danger" : "text-success" },
+                `${(deep.supplyBalance?.netGap || 0) > 0 ? "+" : ""}${format(deep.supplyBalance?.netGap, 1)} đv`
+              ),
+              ` · Rủi ro thiếu hàng: `,
+              badge(deep.supplyBalance?.stockoutRisk || "—", deep.supplyBalance?.stockoutRisk === "Cao" ? "danger" : deep.supplyBalance?.stockoutRisk === "Trung bình" ? "warning" : "success")
+            ),
+            el("div", { className: "text-muted", style: "font-size:0.78rem" }, deep.supplyBalance?.policyComparisonNote || "")
+          )
+        ),
+        el(
+          "div",
+          { className: "col-12 col-lg-4" },
+          el(
+            "div",
+            { className: "p-3 rounded-3 border bg-light-subtle h-100" },
+            el("div", { className: "small fw-bold text-warning mb-1" }, icon("bi-hourglass-split", "me-1"), "3. Cấu trúc hạn dùng & FEFO"),
+            el(
+              "div",
+              { className: "small fw-semibold mb-1" },
+              `Cận hạn ≤ ${deep.expiryAnalysis?.nearExpiryDays} ngày: ${format(deep.expiryAnalysis?.nearExpiryQty)} đv (${deep.expiryAnalysis?.nearExpiryPct ?? 0}% tồn)`
+            ),
+            el("div", { className: "small text-muted mb-1" }, deep.expiryAnalysis?.summary || "—"),
+            deep.expiryAnalysis?.topRiskLot
+              ? el(
+                  "div",
+                  { className: "text-danger", style: "font-size:0.78rem" },
+                  `Lô cần chú ý nhất: ${deep.expiryAnalysis.topRiskLot.code} (còn ${deep.expiryAnalysis.topRiskLot.remaining} ngày)`
+                )
+              : null
+          )
+        )
+      )
+    : null;
+
+  const recBlock =
+    deep?.recommendations?.length
+      ? el(
+          "div",
+          { className: "mb-2" },
+          el("div", { className: "small fw-semibold text-muted mb-1" }, icon("bi-check2-circle", "me-1 text-primary"), "Khuyến nghị hành động cụ thể:"),
+          el(
+            "div",
+            { className: "d-flex flex-column gap-1" },
+            deep.recommendations.map((rec) =>
+              el(
+                "div",
+                { className: "small d-flex flex-wrap align-items-baseline gap-2" },
+                badge(priorityLabel(rec.priority), priorityTone(rec.priority)),
+                el("strong", {}, `${rec.title}:`),
+                el("span", { className: "text-muted" }, rec.detail)
+              )
+            )
+          )
+        )
+      : null;
+
   const explainCard = card({
     className: "mb-3 border-primary-subtle",
-    title: "Giải thích căn cứ gợi ý nhập hàng",
+    title: "Phân tích chuyên sâu & Căn cứ gợi ý nhập hàng",
     actions: downloadReportBtn("Xuất Phiếu đề xuất (PDF)", "bi-file-earmark-pdf", "outline-danger", () =>
       apiDownloadPost(`${ds}/reports/pdf`, ctx.getConfigs(), `phieu_de_xuat_${ds.slice(0, 8)}.pdf`)
     ),
@@ -154,6 +254,8 @@ export async function renderOrders(detail, endpoint, ctx) {
         el("div", { className: "col-6 col-md-2" }, "Quy cách / MOQ: ", el("strong", { className: "text-dark" }, `${exp.pack} / ${exp.moq || "—"}`)),
         el("div", { className: "col-6 col-md-2" }, "Mục tiêu đáp ứng: ", el("strong", { className: "text-success" }, `${exp.targetFillRate}%`))
       ),
+      deepBlocks,
+      recBlock,
       el("div", { className: "small text-muted fst-italic" }, icon("bi-shield-check", "me-1 text-primary"), exp.disclaimer)
     ),
   });

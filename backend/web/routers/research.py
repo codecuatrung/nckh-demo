@@ -9,9 +9,13 @@ from pydantic import Field
 
 from backend.application import research as research_app
 from backend.application.contracts import EvaluationInput, SimulationInput
+from backend.application.exceptions import TooManyRequests
 from backend.application.users import Principal
 from backend.infrastructure.app_db import AppDatabase
+from backend.infrastructure.security import RateLimiter
 from backend.web.deps import client_ip, get_app_db, optional_principal
+
+_research_rate_limiter = RateLimiter(max_requests=15, window_seconds=60)
 
 def build_router(prefix: str, *, include_in_schema: bool = True) -> APIRouter:
     router = APIRouter(prefix=prefix, tags=["Research"], include_in_schema=include_in_schema)
@@ -23,6 +27,10 @@ def build_router(prefix: str, *, include_in_schema: bool = True) -> APIRouter:
         actor: Principal = Depends(optional_principal),
         db: AppDatabase = Depends(get_app_db),
     ):
+        ip = client_ip(request) or "local"
+        retry_after = _research_rate_limiter.check(ip)
+        if retry_after > 0:
+            raise TooManyRequests(f"Bạn đang chạy phân tích quá nhanh. Vui lòng thử lại sau {retry_after} giây.")
         saved = research_app.run_and_save(payload, app_db=db)
         db.write_audit(
             username=actor.username, action="research.run", entity="research_run",

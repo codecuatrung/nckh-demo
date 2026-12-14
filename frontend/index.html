@@ -54,7 +54,7 @@
               <i class="bi bi-bell"></i>
               <span id="alert-badge" class="position-absolute top-0 start-100 translate-middle badge rounded-pill text-bg-danger d-none" style="font-size: 0.6rem">0</span>
             </button>
-            <div class="dropdown-menu dropdown-menu-end p-0 shadow-sm" style="width: 350px; max-height: 420px; overflow-y: auto">
+            <div class="dropdown-menu dropdown-menu-end p-0 shadow-sm" style="width: min(350px, calc(100vw - 1.5rem)); max-height: 420px; overflow-y: auto">
               <div class="d-flex align-items-center justify-content-between px-3 py-2 border-bottom">
                 <span class="fw-semibold small">Cảnh báo hạn dùng &amp; tồn dư</span>
                 <span class="text-muted small" id="alert-summary">0 mã</span>
@@ -93,6 +93,7 @@
         </footer>
       </main>
     </div>
+    <nav class="lm-bottom-nav" id="mobile-bottom-nav" aria-label="Điều hướng nhanh"></nav>
   </div>
 
   <!-- Modal Đăng nhập -->

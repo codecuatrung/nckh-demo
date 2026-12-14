@@ -11,7 +11,7 @@ const normalizeText = (v) =>
     .replaceAll("đ", "d");
 
 export function renderOverview(overview, ctx) {
-  const { items, end, qualityTable, budgetSummary } = overview;
+  const { items, end, qualityTable, budgetSummary, executiveAnalysis } = overview;
   const flagged = items.filter((i) => i.alerts > 0 || i.risk > 0 || i.riskLow > 0);
   const priorities = [...flagged].sort((a, b) => b.loss - a.loss || b.risk - a.risk || b.alerts - a.alerts);
   const totalAlerts = items.reduce((s, i) => s + i.alerts, 0);
@@ -428,7 +428,80 @@ export function renderOverview(overview, ctx) {
       // Giữ trang Tổng quan mượt nếu phân tích điều hành đang tải
     });
 
-  const nodes = [heroBanner, kpiRow, chartsRow, statusCard, mainGrid, execHost].filter(Boolean);
+  let deepInsightCard = null;
+  if (executiveAnalysis) {
+    const score = Number(executiveAnalysis.healthScore ?? 0);
+    const scoreTone = score >= 80 ? "success" : score >= 60 ? "warning" : "danger";
+    const abc = executiveAnalysis.abcBreakdown || {};
+    const abcA = abc.A || { count: 0, sharePct: 0, codes: [] };
+    const abcB = abc.B || { count: 0, sharePct: 0 };
+    const abcC = abc.C || { count: 0, sharePct: 0 };
+    const riskSum = executiveAnalysis.riskSummary || {};
+    const priorityTone = (p) => (p === "urgent" ? "danger" : p === "warning" ? "warning" : "info");
+    const priorityLabel = (p) => (p === "urgent" ? "Khẩn cấp" : p === "warning" ? "Cảnh báo" : "Theo dõi");
+
+    deepInsightCard = card({
+      className: "mb-3 border-primary-subtle",
+      title: "Phân tích chuyên sâu & Hành động ưu tiên",
+      subtitle: "Tổng hợp định lượng tự động từ backend (Pareto ABC · Độ phủ · Xu hướng · FEFO)",
+      actions: badge(`Sức khỏe kho: ${score}/100 · ${executiveAnalysis.healthLabel || ""}`, scoreTone),
+      body: el(
+        "div",
+        { className: "row g-3" },
+        el(
+          "div",
+          { className: "col-12 col-lg-6" },
+          el("div", { className: "small fw-semibold text-uppercase text-muted mb-2" }, icon("bi-bar-chart-line", "me-1 text-primary"), "Nhận định định lượng chính"),
+          el(
+            "ul",
+            { className: "mb-3 ps-3 small d-flex flex-column gap-1" },
+            (executiveAnalysis.keyInsights || []).map((txt) => el("li", {}, txt))
+          ),
+          el(
+            "div",
+            { className: "d-flex flex-wrap gap-2 small" },
+            badge(`Nhóm A: ${abcA.count} mã (${abcA.sharePct}%)`, "primary"),
+            badge(`Nhóm B: ${abcB.count} mã (${abcB.sharePct}%)`, "info"),
+            badge(`Nhóm C: ${abcC.count} mã (${abcC.sharePct}%)`, "secondary"),
+            riskSum.stockoutCount ? badge(`Độ phủ thấp: ${riskSum.stockoutCount} mã`, "warning") : null,
+            riskSum.expiryRiskCount ? badge(`Hết hạn (CS): ${riskSum.expiryRiskCount} mã (${riskSum.lossPctOfStock}% tồn)`, "danger") : null
+          )
+        ),
+        el(
+          "div",
+          { className: "col-12 col-lg-6" },
+          el("div", { className: "small fw-semibold text-uppercase text-muted mb-2" }, icon("bi-lightning-charge", "me-1 text-warning"), "Hành động ưu tiên ngay"),
+          (executiveAnalysis.priorityActions || []).length
+            ? el(
+                "div",
+                { className: "list-group list-group-flush" },
+                executiveAnalysis.priorityActions.map((act) =>
+                  el(
+                    "div",
+                    { className: "list-group-item px-0 py-2 d-flex justify-content-between align-items-start gap-2" },
+                    el(
+                      "div",
+                      { className: "min-w-0" },
+                      el(
+                        "div",
+                        { className: "small fw-semibold d-flex flex-wrap align-items-center gap-1" },
+                        badge(priorityLabel(act.priority), priorityTone(act.priority)),
+                        itemLink(act.code, act.route || "orders", ctx),
+                        el("span", {}, `· ${act.title}`)
+                      ),
+                      el("div", { className: "text-muted mt-1", style: "font-size:0.78rem" }, act.detail)
+                    ),
+                    act.impactValue ? el("span", { className: "small fw-semibold text-nowrap text-dark" }, money(act.impactValue)) : null
+                  )
+                )
+              )
+            : emptyState("Chưa có hành động khẩn cấp — toàn bộ vật tư đang trong ngưỡng kiểm soát.", "bi-check-circle")
+        )
+      ),
+    });
+  }
+
+  const nodes = [heroBanner, kpiRow, deepInsightCard, chartsRow, statusCard, mainGrid, execHost].filter(Boolean);
   if (qualityTable && qualityTable.length) {
     nodes.push(
       card({

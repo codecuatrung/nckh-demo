@@ -25,12 +25,12 @@ const VIEWS = {
   overview: { title: "Tổng quan kho & Dự trù", desc: "Theo dõi tồn kho, dự trù kinh phí kỳ tới và cảnh báo hạn dùng.", icon: "bi-speedometer2", group: "Theo dõi kho", perm: "overview" },
   lots: { title: "Vật tư và lô", desc: "Tra cứu số lượng, đơn giá và hạn dùng theo từng lô.", icon: "bi-box-seam", group: "Theo dõi kho", perm: "lots", needsItem: true },
   expiry: { title: "Cảnh báo hạn dùng", desc: "Rà soát các lô cận hạn, tồn dư 3 kịch bản (Bảng 15.5) và lịch trình FEFO từng tuần.", icon: "bi-hourglass-split", group: "Theo dõi kho", perm: "expiry", needsItem: true },
-  forecast: { title: "Dự báo nhu cầu", desc: "Đối chiếu nhu cầu thực tế với dự báo 3 kịch bản (Thấp / Cơ sở / Cao) theo tuần.", icon: "bi-graph-up-arrow", group: "Lập kế hoạch", perm: "forecast", needsItem: true },
-  orders: { title: "Gợi ý nhập hàng", desc: "So sánh phương án A/B/C, căn cứ dự trù và lưu quyết định phê duyệt.", icon: "bi-cart-check", group: "Lập kế hoạch", perm: "orders", needsItem: true },
-  simulation: { title: "Mô phỏng A/B/C", desc: "So sánh tỷ lệ đáp ứng và giá trị hết hạn giữa ba phương án (Bảng 15.6).", icon: "bi-diagram-3", group: "Lập kế hoạch", perm: "simulation", needsItem: true },
-  evaluation: { title: "Kiểm định", desc: "Kiểm định cuốn chiếu ngoài mẫu (Bảng 15.3), lễ/Tết (Bảng 15.4) & Permutation Importance.", icon: "bi-bullseye", group: "Lập kế hoạch", perm: "evaluation", needsItem: true },
-  sensitivity: { title: "Phân tích độ nhạy", desc: "Đánh giá độ nhạy giá trị hết hạn theo dự phòng (Hình 3), thời gian giao và hạn dùng.", icon: "bi-sliders2-vertical", group: "Lập kế hoạch", perm: "sensitivity", needsItem: true },
-  usability: { title: "Thử nghiệm & SUS", desc: "Đánh giá thử nghiệm 5 tình huống lịch sử với cán bộ kho & thang điểm SUS (Bảng 15.7).", icon: "bi-clipboard2-check", group: "Đánh giá", perm: "usability" },
+  forecast: { title: "Dự báo nhu cầu", desc: "Đối chiếu nhu cầu thực tế với dự báo 3 kịch bản (Thấp / Cơ sở / Cao) theo tuần.", icon: "bi-graph-up-arrow", group: "Dự báo & Dự trù", perm: "forecast", needsItem: true },
+  orders: { title: "Gợi ý nhập hàng", desc: "So sánh phương án A/B/C, căn cứ dự trù và lưu quyết định phê duyệt.", icon: "bi-cart-check", group: "Dự báo & Dự trù", perm: "orders", needsItem: true },
+  simulation: { title: "Mô phỏng A/B/C", desc: "So sánh tỷ lệ đáp ứng và giá trị hết hạn giữa ba phương án (Bảng 15.6).", icon: "bi-diagram-3", group: "Nghiên cứu & Kiểm định", perm: "simulation", needsItem: true },
+  evaluation: { title: "Kiểm định", desc: "Kiểm định cuốn chiếu ngoài mẫu (Bảng 15.3), lễ/Tết (Bảng 15.4) & Permutation Importance.", icon: "bi-bullseye", group: "Nghiên cứu & Kiểm định", perm: "evaluation", needsItem: true },
+  sensitivity: { title: "Phân tích độ nhạy", desc: "Đánh giá độ nhạy giá trị hết hạn theo dự phòng (Hình 3), thời gian giao và hạn dùng.", icon: "bi-sliders2-vertical", group: "Nghiên cứu & Kiểm định", perm: "sensitivity", needsItem: true },
+  usability: { title: "Thử nghiệm & SUS", desc: "Đánh giá thử nghiệm 5 tình huống lịch sử với cán bộ kho & thang điểm SUS (Bảng 15.7).", icon: "bi-clipboard2-check", group: "Nghiên cứu & Kiểm định", perm: "usability" },
   input: { title: "Dữ liệu đầu vào", desc: "Nạp Excel 5 bảng chuẩn hóa (Phụ lục 2A), CSV 2 bảng hoặc chuyển đổi kỳ dữ liệu kho.", icon: "bi-cloud-arrow-up", group: "Dữ liệu", perm: "input" },
   settings: { title: "Cấu hình vật tư", desc: "Điều chỉnh tham số đặt hàng, MOQ và hàng chờ về cho vật tư đang chọn.", icon: "bi-sliders", group: "Dữ liệu", perm: "settings", needsItem: true },
   datasets: { title: "Quản lý bộ dữ liệu", desc: "Biên tập phiên bản dữ liệu kho và xem lịch sử chỉnh sửa.", icon: "bi-database-gear", group: "Quản trị", perm: "datasets.manage", admin: true },
@@ -41,10 +41,17 @@ const VIEWS = {
 
 const NAV_GROUPS = [
   { name: "Theo dõi kho", icon: "bi-clipboard2-data", routes: ["overview", "lots", "expiry"] },
-  { name: "Lập kế hoạch", icon: "bi-calendar2-week", routes: ["forecast", "orders", "simulation", "evaluation", "sensitivity"] },
-  { name: "Đánh giá", icon: "bi-award", routes: ["usability"] },
+  { name: "Dự báo & Dự trù", icon: "bi-calendar2-week", routes: ["forecast", "orders"] },
+  { name: "Nghiên cứu & Kiểm định", icon: "bi-mortarboard", routes: ["simulation", "evaluation", "sensitivity", "usability"] },
   { name: "Dữ liệu", icon: "bi-database", routes: ["input", "settings"] },
   { name: "Quản trị", icon: "bi-shield-check", routes: ["datasets", "users", "roles", "audit-logs"] },
+];
+
+const MOBILE_PRIMARY_TABS = [
+  { route: "overview", label: "Tổng quan", icon: "bi-speedometer2" },
+  { route: "expiry", label: "Hạn dùng", icon: "bi-hourglass-split" },
+  { route: "forecast", label: "Dự báo", icon: "bi-graph-up-arrow" },
+  { route: "orders", label: "Nhập hàng", icon: "bi-cart-check" },
 ];
 
 const $ = (id) => document.getElementById(id);
@@ -55,7 +62,7 @@ const itemFilter = $("item-filter");
 const itemSelect = $("item-select");
 const statusBanner = $("status-banner");
 
-const NAV_COLLAPSED_KEY = "vattutieuhao.navCollapsed";
+const NAV_COLLAPSED_KEY = "vattutieuhao.navCollapsed.v2";
 const SIDEBAR_MINI_KEY = "vattutieuhao.sidebarMini";
 
 function loadCollapsedGroups() {
@@ -65,7 +72,7 @@ function loadCollapsedGroups() {
   } catch {
     // ignore storage errors
   }
-  return new Set(["Dữ liệu", "Quản trị"]);
+  return new Set(["Nghiên cứu & Kiểm định", "Dữ liệu", "Quản trị"]);
 }
 
 function saveCollapsedGroups(groups) {
@@ -283,7 +290,53 @@ function buildNav(activeRoute) {
   if (query && !firstMatch) {
     navHost.append(el("div", { className: "px-3 py-2 small text-secondary" }, "Không tìm thấy chức năng phù hợp."));
   }
+  buildMobileBottomNav(activeRoute);
   return firstMatch;
+}
+
+function buildMobileBottomNav(activeRoute) {
+  const host = $("mobile-bottom-nav");
+  if (!host) return;
+  host.replaceChildren();
+
+  const visiblePrimary = MOBILE_PRIMARY_TABS.filter((t) => hasPermission(VIEWS[t.route].perm));
+  const primaryRoutes = new Set(visiblePrimary.map((t) => t.route));
+
+  for (const tab of visiblePrimary) {
+    let badgeEl = null;
+    if (tab.route === "expiry" && state.navBadges.expiry > 0) {
+      badgeEl = el("span", { className: "lm-bottom-badge lm-nav-badge-danger" }, String(state.navBadges.expiry));
+    } else if (tab.route === "orders" && state.navBadges.orders > 0) {
+      badgeEl = el("span", { className: "lm-bottom-badge lm-nav-badge-info" }, String(state.navBadges.orders));
+    }
+    host.append(
+      el(
+        "a",
+        {
+          href: `#${tab.route}`,
+          className: `lm-bottom-item${tab.route === activeRoute ? " active" : ""}`,
+        },
+        el("span", { className: "lm-bottom-icon" }, icon(tab.icon), badgeEl),
+        el("span", { className: "lm-bottom-label" }, tab.label)
+      )
+    );
+  }
+
+  const isMoreActive = activeRoute && !primaryRoutes.has(activeRoute);
+  host.append(
+    el(
+      "button",
+      {
+        type: "button",
+        className: `lm-bottom-item${isMoreActive ? " active" : ""}`,
+        onClick: () => {
+          shell.classList.toggle("lm-sidebar-collapsed");
+        },
+      },
+      el("span", { className: "lm-bottom-icon" }, icon("bi-grid")),
+      el("span", { className: "lm-bottom-label" }, "Thêm")
+    )
+  );
 }
 
 function renderUserMenu() {

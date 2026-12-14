@@ -211,6 +211,415 @@ def _fefo_lot_trace(lots, dates, demand_forecast) -> dict[str, list[dict]]:
             })
     return trace
 
+def _demand_trend(demand: list[float | int], observed_weeks: int) -> dict:
+    """Phân tích xu hướng 4 tuần gần nhất so với 12 tuần liền trước."""
+    n = min(len(demand), observed_weeks) if observed_weeks else len(demand)
+    if n < 8:
+        recent = sum(demand[-n:]) / n if n else 0.0
+        return {
+            "recent4wAvg": round(recent, 2),
+            "prev12wAvg": None,
+            "changePct": None,
+            "direction": "insufficient",
+            "label": f"Chưa đủ lịch sử xu hướng ({n} tuần quan sát)",
+        }
+    recent_slice = demand[-4:]
+    prev_slice = demand[-min(n, 16):-4]
+    recent_avg = sum(recent_slice) / len(recent_slice)
+    prev_avg = sum(prev_slice) / len(prev_slice) if prev_slice else 0.0
+    if prev_avg <= 0:
+        change_pct = 100.0 if recent_avg > 0 else 0.0
+    else:
+        change_pct = round((recent_avg - prev_avg) / prev_avg * 100.0, 1)
+
+    if change_pct >= 15.0:
+        direction, label = "increasing", f"Tăng mạnh (+{change_pct:.1f}% so với {len(prev_slice)} tuần trước)"
+    elif change_pct >= 5.0:
+        direction, label = "increasing", f"Tăng nhẹ (+{change_pct:.1f}% so với {len(prev_slice)} tuần trước)"
+    elif change_pct <= -15.0:
+        direction, label = "decreasing", f"Giảm mạnh ({change_pct:.1f}% so với {len(prev_slice)} tuần trước)"
+    elif change_pct <= -5.0:
+        direction, label = "decreasing", f"Giảm nhẹ ({change_pct:.1f}% so với {len(prev_slice)} tuần trước)"
+    else:
+        direction, label = "stable", f"Ổn định ({change_pct:+.1f}% so với {len(prev_slice)} tuần trước)"
+    return {
+        "recent4wAvg": round(recent_avg, 2),
+        "prev12wAvg": round(prev_avg, 2),
+        "changePct": change_pct,
+        "direction": direction,
+        "label": label,
+    }
+
+def _demand_group_explanation(group: str) -> str:
+    mapping = {
+        "Ổn định (Smooth)": "Nhu cầu đều và ít biến động — phù hợp tối ưu tồn kho gọn, giảm tồn dự phòng dư thừa.",
+        "Gián đoạn (Intermittent)": "Có nhiều tuần không phát sinh nhu cầu — dễ tồn đọng kéo dài nếu đặt theo trung bình cũ.",
+        "Biến động (Erratic)": "Phát sinh đều nhưng lượng dùng mỗi tuần dao động mạnh — cần theo dõi dải kịch bản Thấp–Cao.",
+        "Gồ ghề (Lumpy)": "Vừa gián đoạn vừa biến động lớn — rủi ro cao nhất cả thiếu hàng lẫn hết hạn; cần rà soát kỹ trước khi duyệt.",
+    }
+    return mapping.get(group, "Vật tư mới (< 52 tuần lịch sử) — đang dùng dự báo thích ứng, cần theo dõi thực tế hàng tuần.")
+
+def _build_executive_analysis(rows: list[dict], budget_summary: dict) -> dict:
+    """Tổng hợp phân tích chuyên sâu toàn kho: ABC Pareto, điểm sức khỏe kho, nhóm rủi ro và hành động ưu tiên."""
+    total_items = len(rows)
+    if not total_items:
+        return {
+            "healthScore": 100,
+            "healthLabel": "Chưa có dữ liệu",
+            "abcBreakdown": {"basis": "budgetC", "A": {"count": 0, "sharePct": 0.0, "codes": []}, "B": {"count": 0, "sharePct": 0.0, "codes": []}, "C": {"count": 0, "sharePct": 0.0, "codes": []}},
+            "riskSummary": {"stockoutCount": 0, "expiryRiskCount": 0, "volatileCount": 0, "totalLoss": 0.0, "lossPctOfStock": 0.0},
+            "keyInsights": [],
+            "priorityActions": [],
+        }
+
+    # 1. Phân nhóm Pareto ABC theo giá trị dự trù PA C (fallback sang giá trị tồn nếu tổng PA C = 0)
+    total_budget_c = sum(float(r.get("budgetC") or 0) for r in rows)
+    basis = "budgetC" if total_budget_c > 0 else "stockValue"
+    total_basis = total_budget_c if total_budget_c > 0 else sum(float(r.get("stockValue") or 0) for r in rows)
+    sorted_by_val = sorted(rows, key=lambda r: float(r.get(basis) or 0), reverse=True)
+    abc_groups: dict[str, dict] = {
+        "A": {"count": 0, "value": 0.0, "sharePct": 0.0, "codes": []},
+        "B": {"count": 0, "value": 0.0, "sharePct": 0.0, "codes": []},
+        "C": {"count": 0, "value": 0.0, "sharePct": 0.0, "codes": []},
+    }
+    cum = 0.0
+    for idx, r in enumerate(sorted_by_val):
+        val = float(r.get(basis) or 0)
+        share_before = (cum / total_basis) if total_basis > 0 else 1.0
+        cum += val
+        if idx == 0 or share_before < 0.80:
+            cls = "A"
+        elif share_before < 0.95:
+            cls = "B"
+        else:
+            cls = "C"
+        r["abcClass"] = cls
+        abc_groups[cls]["count"] += 1
+        abc_groups[cls]["value"] += val
+        abc_groups[cls]["codes"].append(r["code"])
+    for cls in ("A", "B", "C"):
+        abc_groups[cls]["sharePct"] = round((abc_groups[cls]["value"] / total_basis * 100.0) if total_basis > 0 else 0.0, 1)
+        abc_groups[cls]["value"] = round(abc_groups[cls]["value"], 0)
+
+    # 2. Phân loại nhóm rủi ro
+    stockout_items = [r for r in rows if r.get("coverage") is not None and r["coverage"] < 2.0 and r.get("suggestedC", 0) > 0]
+    expiry_items = [r for r in rows if (r.get("risk") or 0) > 0]
+    near_expiry_only = [r for r in rows if (r.get("risk") or 0) == 0 and ((r.get("riskLow") or 0) > 0 or (r.get("alerts") or 0) > 0)]
+    volatile_items = [r for r in rows if any(k in str(r.get("demandGroup") or "") for k in ("Biến động", "Gồ ghề", "Erratic", "Lumpy"))]
+    surge_items = [r for r in rows if r.get("trendPct") is not None and r["trendPct"] >= 15.0]
+
+    total_stock_val = float(budget_summary.get("totalStockValue") or 0)
+    total_loss = sum(float(r.get("loss") or 0) for r in rows)
+    loss_pct = round((total_loss / total_stock_val * 100.0) if total_stock_val > 0 else 0.0, 1)
+
+    # 3. Điểm sức khỏe kho (0 - 100)
+    expiry_penalty = min(45, round(loss_pct * 1.8 + (len(expiry_items) / total_items) * 20))
+    stockout_penalty = min(35, round((len(stockout_items) / total_items) * 45))
+    volatility_penalty = min(15, round((len(volatile_items) / total_items) * 15))
+    health_score = max(10, min(100, 100 - expiry_penalty - stockout_penalty - volatility_penalty))
+    if health_score >= 80:
+        health_label = "Tốt · Kiểm soát ổn định"
+    elif health_score >= 60:
+        health_label = "Trung bình · Cần rà soát"
+    else:
+        health_label = "Rủi ro cao · Cần xử lý ngay"
+
+    # 4. Nhận định định lượng chính
+    saving_vs_a = float(budget_summary.get("savingVsA") or 0)
+    budget_a = float(budget_summary.get("budgetA") or 0)
+    budget_c = float(budget_summary.get("budgetC") or 0)
+    saving_pct = round((saving_vs_a / budget_a * 100.0) if budget_a > 0 else 0.0, 1)
+
+    insights = []
+    if budget_a > 0:
+        if saving_vs_a >= 0:
+            insights.append(
+                f"Phương án C (ML + FEFO) giúp tiết kiệm {saving_vs_a:,.0f} ₫ ({saving_pct:+.1f}%) so với đặt thủ công PA A, "
+                f"nhờ cắt giảm phần nhập thừa ở các mã đang có tồn cận hạn."
+            )
+        else:
+            insights.append(
+                f"Phương án C cao hơn PA A {abs(saving_vs_a):,.0f} ₫ ({abs(saving_pct):.1f}%) do hệ thống chủ động bù tồn "
+                f"cho các mã có xu hướng nhu cầu tăng hoặc độ phủ đang thấp."
+            )
+    if abc_groups["A"]["count"] > 0:
+        basis_label = "ngân sách dự trù PA C" if basis == "budgetC" else "giá trị tồn kho"
+        insights.append(
+            f"Phân tích Pareto ABC: {abc_groups['A']['count']}/{total_items} mã nhóm A ({', '.join(abc_groups['A']['codes'][:4])}) "
+            f"chiếm tới {abc_groups['A']['sharePct']:.1f}% tổng {basis_label} — nên ưu tiên rà soát định mức trước."
+        )
+    if expiry_items:
+        insights.append(
+            f"Rủi ro hết hạn: {len(expiry_items)} mã dự kiến tồn dư ngay ở kịch bản cơ sở với tổng giá trị nguy cơ {total_loss:,.0f} ₫ "
+            f"({loss_pct:.1f}% tổng giá trị tồn kho)."
+        )
+    elif near_expiry_only:
+        insights.append(
+            f"Không có mã nào dự kiến hết hạn ở kịch bản cơ sở, nhưng có {len(near_expiry_only)} mã có lô cận hạn / nhạy cảm ở kịch bản nhu cầu thấp."
+        )
+    else:
+        insights.append("Cấu trúc hạn dùng toàn kho đang an toàn — không phát sinh tồn dư hết hạn ở kịch bản cơ sở.")
+    if stockout_items:
+        codes_str = ", ".join(r["code"] for r in sorted(stockout_items, key=lambda x: x["coverage"])[:4])
+        insights.append(
+            f"Cảnh báo độ phủ thấp: {len(stockout_items)} mã ({codes_str}) có độ phủ dưới 2 tuần — cần ưu tiên phê duyệt đặt hàng sớm."
+        )
+    if surge_items:
+        codes_str = ", ".join(f"{r['code']} (+{r['trendPct']:.0f}%)" for r in sorted(surge_items, key=lambda x: -x["trendPct"])[:3])
+        insights.append(f"Xu hướng nhu cầu tăng đột biến 4 tuần gần nhất: {codes_str}.")
+
+    # 5. Danh sách hành động ưu tiên
+    actions = []
+    for r in sorted(expiry_items, key=lambda x: -float(x.get("loss") or 0))[:3]:
+        actions.append({
+            "priority": "urgent",
+            "category": "Hạn dùng FEFO",
+            "code": r["code"],
+            "name": r["name"],
+            "route": "expiry",
+            "impactValue": round(float(r.get("loss") or 0), 0),
+            "title": f"Xử lý nguy cơ tồn dư {int(r['risk']):,} đv ({float(r['loss']):,.0f} ₫)",
+            "detail": f"Ưu tiên xuất FEFO hoặc điều chuyển nội bộ giữa các khoa phòng; cân nhắc giữ lượng đặt PA C ({int(r['suggestedC']):,} đv).",
+        })
+    for r in sorted(stockout_items, key=lambda x: float(x.get("coverage") or 99))[:3]:
+        actions.append({
+            "priority": "urgent" if (r.get("coverage") or 0) < 1.0 else "warning",
+            "category": "Nguy cơ thiếu hàng",
+            "code": r["code"],
+            "name": r["name"],
+            "route": "orders",
+            "impactValue": round(float(r.get("budgetC") or 0), 0),
+            "title": f"Đặt hàng sớm — độ phủ chỉ còn {float(r['coverage']):.1f} tuần",
+            "detail": f"Đề xuất nhập PA C: {int(r['suggestedC']):,} đv (dự trù {float(r['budgetC']):,.0f} ₫) để đảm bảo tỷ lệ đáp ứng.",
+        })
+    for r in sorted(surge_items, key=lambda x: -float(x.get("trendPct") or 0))[:2]:
+        if any(a["code"] == r["code"] and a["route"] == "orders" for a in actions):
+            continue
+        actions.append({
+            "priority": "info",
+            "category": "Xu hướng tăng",
+            "code": r["code"],
+            "name": r["name"],
+            "route": "forecast",
+            "impactValue": round(float(r.get("budgetC") or 0), 0),
+            "title": f"Nhu cầu tăng +{float(r['trendPct']):.1f}% trong 4 tuần gần nhất",
+            "detail": f"Đối chiếu kịch bản Cao ({float(r['predictionHigh']):,.1f} đv/tuần) để tránh thiếu hụt nếu nhu cầu tiếp tục tăng.",
+        })
+
+    return {
+        "healthScore": health_score,
+        "healthLabel": health_label,
+        "scoreBreakdown": {
+            "expiryPenalty": expiry_penalty,
+            "stockoutPenalty": stockout_penalty,
+            "volatilityPenalty": volatility_penalty,
+        },
+        "abcBreakdown": {
+            "basis": basis,
+            "A": abc_groups["A"],
+            "B": abc_groups["B"],
+            "C": abc_groups["C"],
+        },
+        "riskSummary": {
+            "stockoutCount": len(stockout_items),
+            "expiryRiskCount": len(expiry_items),
+            "nearExpiryOnlyCount": len(near_expiry_only),
+            "volatileCount": len(volatile_items),
+            "surgeCount": len(surge_items),
+            "totalLoss": round(total_loss, 0),
+            "lossPctOfStock": loss_pct,
+        },
+        "keyInsights": insights,
+        "priorityActions": actions[:6],
+    }
+
+def _build_item_deep_analysis(
+    *,
+    code: str,
+    demand: list[float | int],
+    observed_weeks: int,
+    profile: dict,
+    scenarios: dict,
+    settings: Settings,
+    lots_rows: list[dict],
+    quantities: dict[str, int],
+    available: int,
+    pending_total: int,
+) -> dict:
+    """Phân tích chuyên sâu theo từng mã vật tư: xu hướng, cân đối cung-cầu, cấu trúc hạn dùng và khuyến nghị."""
+    trend = _demand_trend(demand, observed_weeks)
+    mean_val = float(profile.get("mean") or 0)
+    sd_val = float(profile.get("sd") or 0)
+    cv = round(sd_val / mean_val, 2) if mean_val > 0 else 0.0
+    if cv < 0.25:
+        vol_level = "Ổn định"
+    elif cv < 0.55:
+        vol_level = "Dao động vừa"
+    else:
+        vol_level = "Biến động cao"
+
+    prot_weeks = settings.lead + 1
+    prot_low = round(sum(scenarios["low"][:prot_weeks]), 1)
+    prot_base = round(sum(scenarios["base"][:prot_weeks]), 1)
+    prot_high = round(sum(scenarios["high"][:prot_weeks]), 1)
+    total_req = round(prot_base + settings.reserve, 1)
+    total_supply = available + pending_total
+    net_gap = round(total_req - total_supply, 1)
+    base_next = float(scenarios["base"][0]) if scenarios["base"] else 0.0
+    coverage = round(available / base_next, 1) if base_next > 0 else None
+
+    if coverage is not None and coverage < settings.lead:
+        stockout_risk = "Cao"
+    elif coverage is not None and coverage < prot_weeks:
+        stockout_risk = "Trung bình"
+    else:
+        stockout_risk = "Thấp"
+
+    unit_cost = float(settings.cost or (lots_rows[0]["cost"] if lots_rows else 0))
+    budget_a = round(quantities["A"] * unit_cost, 0)
+    budget_b = round(quantities["B"] * unit_cost, 0)
+    budget_c = round(quantities["C"] * unit_cost, 0)
+    saving_vs_a = round(budget_a - budget_c, 0)
+    diff_a = quantities["C"] - quantities["A"]
+    diff_b = quantities["C"] - quantities["B"]
+
+    if diff_a < 0:
+        policy_note = (
+            f"PA C giảm {abs(diff_a):,} đv so với PA A (tiết kiệm {saving_vs_a:,.0f} ₫)"
+            + (f" và giảm {abs(diff_b):,} đv so với PA B do có ràng buộc hạn dùng FEFO." if diff_b < 0 else ".")
+        )
+    elif diff_a > 0:
+        policy_note = (
+            f"PA C tăng thêm {diff_a:,} đv so với PA A (+{abs(saving_vs_a):,.0f} ₫) để đảm bảo tỷ lệ đáp ứng "
+            f"{settings.target:.0%} trong kỳ bảo vệ {prot_weeks} tuần"
+            + (f" (bao gồm ràng buộc quy cách {settings.pack}" + (f", MOQ {settings.moq}" if settings.moq else "") + ").")
+        )
+    else:
+        policy_note = f"PA C trùng khớp lượng đặt với PA A ({quantities['C']:,} đv, dự trù {budget_c:,.0f} ₫)."
+
+    # Phân tích hạn dùng & FEFO
+    near_qty = sum(int(r["quantity"]) for r in lots_rows if 0 < r["remaining"] <= NEAR_EXPIRY_DAYS)
+    expired_qty = sum(int(r["quantity"]) for r in lots_rows if r["remaining"] <= 0)
+    near_pct = round((near_qty / available * 100.0) if available > 0 else 0.0, 1)
+    risk_base_qty = sum(int(r["risk"] or 0) for r in lots_rows)
+    risk_base_val = round(sum(float(r["value"] or 0) for r in lots_rows), 0)
+    risk_low_qty = sum(int(r["riskLow"] or 0) for r in lots_rows)
+    risk_low_val = round(sum(int(r["riskLow"] or 0) * float(r["cost"] or 0) for r in lots_rows), 0)
+    sens_delta = max(0, risk_low_qty - risk_base_qty)
+
+    top_risk = max(
+        (r for r in lots_rows if (r.get("risk") or 0) > 0 or (r.get("riskLow") or 0) > 0),
+        key=lambda r: (r.get("risk") or 0, r.get("riskLow") or 0, -r["remaining"]),
+        default=None,
+    )
+    if risk_base_qty > 0:
+        expiry_summary = (
+            f"Có {risk_base_qty:,} đv ({risk_base_val:,.0f} ₫) dự kiến hết hạn ngay ở kịch bản cơ sở"
+            + (f", tăng thêm +{sens_delta:,} đv nếu nhu cầu giảm về kịch bản Thấp." if sens_delta > 0 else ".")
+        )
+    elif risk_low_qty > 0:
+        expiry_summary = (
+            f"Tiêu thụ hết ở kịch bản cơ sở, nhưng nhạy cảm với suy giảm nhu cầu: kịch bản Thấp có nguy cơ dư {risk_low_qty:,} đv ({risk_low_val:,.0f} ₫)."
+        )
+    elif near_qty > 0:
+        expiry_summary = f"Có {near_qty:,} đv ({near_pct:.1f}% tồn) cận hạn ≤ {NEAR_EXPIRY_DAYS} ngày nhưng vẫn ước tính tiêu thụ hết theo FEFO."
+    else:
+        expiry_summary = "Cấu trúc hạn dùng an toàn ở cả 3 kịch bản nhu cầu (Thấp / Cơ sở / Cao)."
+
+    # Khuyến nghị hành động cụ thể
+    recs = []
+    if expired_qty > 0:
+        recs.append({
+            "priority": "urgent",
+            "title": f"Cách ly {expired_qty:,} đv đã quá hạn",
+            "detail": "Tách riêng lô quá hạn khỏi tồn khả dụng và lập biên bản xử lý theo quy trình khoa Dược.",
+        })
+    if risk_base_qty > 0 and top_risk:
+        recs.append({
+            "priority": "urgent",
+            "title": f"Ưu tiên xuất FEFO / điều chuyển lô {top_risk['code']}",
+            "detail": f"Lô {top_risk['code']} còn {top_risk['remaining']} ngày, dự kiến dư {int(top_risk.get('risk') or 0):,} đv ({float(top_risk.get('value') or 0):,.0f} ₫). Hạn chế nhập thêm vượt quá PA C ({quantities['C']:,} đv).",
+        })
+    if stockout_risk in ("Cao", "Trung bình") and quantities["C"] > 0:
+        recs.append({
+            "priority": "urgent" if stockout_risk == "Cao" else "warning",
+            "title": f"Phê duyệt đặt hàng sớm {quantities['C']:,} đv (PA C)",
+            "detail": f"Độ phủ hiện tại {coverage:.1f} tuần (kỳ bảo vệ {prot_weeks} tuần), thiếu hụt ròng {max(0, net_gap):,.1f} đv. Dự trù kinh phí: {budget_c:,.0f} ₫.",
+        })
+    elif quantities["C"] == 0 and net_gap <= 0:
+        recs.append({
+            "priority": "info",
+            "title": "Chưa cần đặt hàng kỳ này",
+            "detail": f"Tổng nguồn cung ({total_supply:,} đv) đã vượt nhu cầu kỳ bảo vệ + dự phòng ({total_req:,.1f} đv) khoảng {abs(net_gap):,.1f} đv.",
+        })
+    if trend["direction"] == "increasing" and (trend["changePct"] or 0) >= 15.0:
+        recs.append({
+            "priority": "warning",
+            "title": f"Theo dõi đà tăng nhu cầu (+{trend['changePct']:.1f}%)",
+            "detail": f"Trung bình 4 tuần gần nhất ({trend['recent4wAvg']:,.1f} đv/tuần) cao hơn giai đoạn trước ({trend['prev12wAvg']:,.1f}). Cân nhắc đối chiếu kịch bản Cao ({prot_high:,.1f} đv/{prot_weeks} tuần).",
+        })
+    if not recs:
+        recs.append({
+            "priority": "info",
+            "title": f"Duy trì kế hoạch theo PA C ({quantities['C']:,} đv)",
+            "detail": "Tồn kho, độ phủ và hạn dùng đều ở trạng thái cân bằng; tiếp tục giám sát định kỳ theo tuần.",
+        })
+
+    return {
+        "demandTrend": {
+            **trend,
+            "cv": cv,
+            "volatilityLevel": vol_level,
+            "demandGroup": profile.get("demandGroup"),
+            "demandGroupNote": _demand_group_explanation(str(profile.get("demandGroup") or "")),
+        },
+        "supplyBalance": {
+            "protectionWeeks": prot_weeks,
+            "protectionDemandLow": prot_low,
+            "protectionDemandBase": prot_base,
+            "protectionDemandHigh": prot_high,
+            "reserve": settings.reserve,
+            "totalRequirement": total_req,
+            "available": available,
+            "pendingInbound": pending_total,
+            "totalSupply": total_supply,
+            "netGap": net_gap,
+            "coverageWeeks": coverage,
+            "stockoutRisk": stockout_risk,
+            "budgetA": budget_a,
+            "budgetB": budget_b,
+            "budgetC": budget_c,
+            "savingVsA": saving_vs_a,
+            "diffQtyVsA": diff_a,
+            "diffQtyVsB": diff_b,
+            "policyComparisonNote": policy_note,
+        },
+        "expiryAnalysis": {
+            "nearExpiryDays": NEAR_EXPIRY_DAYS,
+            "nearExpiryQty": near_qty,
+            "nearExpiryPct": near_pct,
+            "expiredQty": expired_qty,
+            "riskBaseQty": risk_base_qty,
+            "riskBaseValue": risk_base_val,
+            "riskLowQty": risk_low_qty,
+            "riskLowValue": risk_low_val,
+            "sensitivityDeltaQty": sens_delta,
+            "topRiskLot": (
+                {
+                    "code": top_risk["code"],
+                    "remaining": top_risk["remaining"],
+                    "risk": top_risk.get("risk"),
+                    "riskLow": top_risk.get("riskLow"),
+                    "value": top_risk.get("value"),
+                }
+                if top_risk
+                else None
+            ),
+            "summary": expiry_summary,
+        },
+        "recommendations": recs,
+    }
+
 def _overview_cache_key(identifier: str, configurations: dict[str, Settings], app_db: AppDatabase | None) -> str:
     db_path = str(app_db.path) if app_db is not None else ""
     cfg_dump = {k: v.model_dump(mode="json") for k, v in sorted(configurations.items())}
@@ -257,6 +666,7 @@ def overview(identifier: str, configurations: dict[str, Settings], app_db: AppDa
         budget_b += b_b
         budget_c += b_c
         total_stock_value += stock_val
+        trend = _demand_trend(values, lc["observedWeeks"])
         rows.append({
             "code": code,
             "name": datasets.item_name(identifier, code, app_db),
@@ -279,12 +689,22 @@ def overview(identifier: str, configurations: dict[str, Settings], app_db: AppDa
             "demandGroup": profile["demandGroup"],
             "adi": profile["averageDemandInterval"],
             "cv2": profile["positiveDemandCvSquared"],
+            "trendPct": trend["changePct"],
+            "trendDirection": trend["direction"],
             "pendingQty": sum(p.quantity for p in cfg.pending),
             "forecastMode": scenarios["forecastMode"],
             "forecastModeLabel": scenarios["forecastModeLabel"],
             "observedWeeks": lc["observedWeeks"],
             "isNew": lc["isNew"],
         })
+    budget_summary = {
+        "budgetA": budget_a,
+        "budgetB": budget_b,
+        "budgetC": budget_c,
+        "savingVsA": budget_a - budget_c,
+        "totalStockValue": total_stock_value,
+    }
+    executive_analysis = _build_executive_analysis(rows, budget_summary)
     result = {
         "end": weeks[-1],
         "start": weeks[-1] + WEEK,
@@ -292,13 +712,8 @@ def overview(identifier: str, configurations: dict[str, Settings], app_db: AppDa
         "datasetName": meta.get("name"),
         "sourceKind": meta.get("sourceKind", "standard" if identifier == datasets.DEMO else "csv-2"),
         "qualityTable": meta.get("qualityTable"),
-        "budgetSummary": {
-            "budgetA": budget_a,
-            "budgetB": budget_b,
-            "budgetC": budget_c,
-            "savingVsA": budget_a - budget_c,
-            "totalStockValue": total_stock_value,
-        },
+        "budgetSummary": budget_summary,
+        "executiveAnalysis": executive_analysis,
         "items": rows,
     }
     with _CACHE_LOCK:
@@ -400,6 +815,19 @@ def item_detail(identifier: str, code: str, settings: Settings | None, app_db: A
         ),
     }
 
+    deep_analysis = _build_item_deep_analysis(
+        code=code,
+        demand=demand,
+        observed_weeks=lc["observedWeeks"],
+        profile=profile,
+        scenarios=scenarios,
+        settings=settings,
+        lots_rows=rows,
+        quantities=quantities,
+        available=available,
+        pending_total=pending_total,
+    )
+
     tx_list = app_db.list_custom_transactions(identifier, code) if app_db is not None else []
     saved_persisted = bool(app_db is not None and code in app_db.get_all_item_settings(identifier))
 
@@ -429,6 +857,7 @@ def item_detail(identifier: str, code: str, settings: Settings | None, app_db: A
         "available": available,
         "pendingInbound": pending_total,
         "explanation": explanation,
+        "deepAnalysis": deep_analysis,
     }
 
 def review_history(identifier: str, code: str, app_db: AppDatabase | None = None) -> list[dict]:
