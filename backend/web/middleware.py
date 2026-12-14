@@ -13,6 +13,7 @@ from fastapi.responses import JSONResponse
 
 from backend.application.exceptions import AppError
 from backend.infrastructure.logging_setup import request_id
+from backend.infrastructure.security import RateLimiter
 
 logger = logging.getLogger("backend.http")
 
@@ -61,8 +62,18 @@ def _apply_security_headers(response, request: Request, rid: str, duration_ms: f
         response.headers.setdefault("Content-Security-Policy", _APP_CSP)
     if path.startswith(_NO_STORE_PREFIXES):
         response.headers["Cache-Control"] = "no-store"
+    elif path.startswith("/vendor/"):
+        response.headers.setdefault("Cache-Control", "public, max-age=604800")
 
-def problem(status: int, title: str, detail: str, instance: str, *, extra: dict | None = None) -> JSONResponse:
+def problem(
+    status: int,
+    title: str,
+    detail: str,
+    instance: str,
+    *,
+    extra: dict | None = None,
+    headers: dict[str, str] | None = None,
+) -> JSONResponse:
     rid = request_id.get() or uuid.uuid4().hex[:12]
     body = {
         "type": "about:blank",
@@ -74,12 +85,37 @@ def problem(status: int, title: str, detail: str, instance: str, *, extra: dict 
     }
     if extra:
         body.update(extra)
-    headers = {"X-Request-Id": rid}
+    resp_headers = {"X-Request-Id": rid}
     if status == 401:
-        headers["WWW-Authenticate"] = "Bearer"
-    return JSONResponse(status_code=status, content=body, media_type="application/problem+json", headers=headers)
+        resp_headers["WWW-Authenticate"] = "Bearer"
+    if headers:
+        resp_headers.update(headers)
+    return JSONResponse(status_code=status, content=body, media_type="application/problem+json", headers=resp_headers)
+
+def _rate_limit_bucket(method: str, path: str) -> str | None:
+    if method == "POST" and path == "/api/v1/ai/chat":
+        return "ai_chat"
+    if path.endswith(("/item/evaluation", "/item/sensitivity", "/item/simulation", "/research/runs")):
+        return "ml_heavy"
+    if method == "POST" and (
+        path.endswith(("/datasets", "/datasets/ingest", "/datasets/ingest/preview", "/datasets/upload-excel"))
+    ):
+        return "dataset_upload"
+    return None
+
+def _rate_limit_key(request: Request, bucket: str) -> str:
+    ip = request.client.host if request.client else "local"
+    auth = request.headers.get("authorization", "")
+    user_tag = auth[-16:] if auth.lower().startswith("bearer ") and len(auth) > 20 else "anon"
+    return f"{bucket}:{ip}:{user_tag}"
 
 def register_handlers(app: FastAPI) -> None:
+    app.state.rate_limiters = {
+        "ai_chat": RateLimiter(max_requests=20, window_seconds=60),
+        "ml_heavy": RateLimiter(max_requests=20, window_seconds=60),
+        "dataset_upload": RateLimiter(max_requests=20, window_seconds=60),
+    }
+
     @app.middleware("http")
     async def request_logging(request: Request, call_next):
         rid = _sanitize_request_id(request.headers.get("x-request-id"))
@@ -97,6 +133,22 @@ def register_handlers(app: FastAPI) -> None:
             _apply_security_headers(resp, request, rid, 0.0)
             request_id.reset(token)
             return resp
+        bucket = _rate_limit_bucket(request.method, request.url.path)
+        if bucket:
+            limiter = request.app.state.rate_limiters.get(bucket)
+            if limiter is not None:
+                retry_after = limiter.check(_rate_limit_key(request, bucket))
+                if retry_after > 0:
+                    resp = problem(
+                        429,
+                        "Quá nhiều yêu cầu",
+                        f"Bạn đang gửi yêu cầu quá nhanh. Vui lòng thử lại sau {retry_after} giây.",
+                        request.url.path,
+                        headers={"Retry-After": str(retry_after)},
+                    )
+                    _apply_security_headers(resp, request, rid, 0.0)
+                    request_id.reset(token)
+                    return resp
         try:
             response = await call_next(request)
         except Exception:
@@ -126,7 +178,7 @@ def register_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(AppError)
     async def handle_app_error(request: Request, exc: AppError):
-        return problem(exc.status, exc.title, exc.detail, request.url.path)
+        return problem(exc.status, exc.title, exc.detail, request.url.path, headers=exc.headers)
 
     @app.exception_handler(HTTPException)
     async def handle_http_exception(request: Request, exc: HTTPException):

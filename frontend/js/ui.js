@@ -44,7 +44,7 @@ export function statTile({ label, value, iconName, iconBg = "bg-primary-subtle t
     el(
       "div",
       { className: "min-w-0" },
-      el("div", { className: "lm-stat-value text-truncate" }, String(value)),
+      el("div", { className: "lm-stat-value lm-stat-value-enter text-truncate" }, String(value)),
       el("div", { className: "lm-stat-label" }, label),
       sub ? el("div", { className: "text-muted", style: "font-size:0.72rem" }, sub) : null
     )
@@ -174,14 +174,20 @@ export function itemLink(view, code, ...children) {
 }
 
 export function downloadReportBtn(label, iconName, variant, onDownload) {
+  const renderIdle = () => [icon(iconName, "me-1"), label];
   const btn = el(
     "button",
     { type: "button", className: `btn btn-sm btn-${variant}` },
-    icon(iconName, "me-1"),
-    label
+    ...renderIdle()
   );
   btn.addEventListener("click", async () => {
+    if (btn.disabled) return;
     btn.disabled = true;
+    btn.setAttribute("aria-busy", "true");
+    btn.replaceChildren(
+      el("span", { className: "spinner-border spinner-border-sm me-1", role: "status", "aria-hidden": "true" }),
+      "Đang xuất..."
+    );
     try {
       await onDownload();
       toast(`Đã tải xuống: ${label}`);
@@ -189,6 +195,8 @@ export function downloadReportBtn(label, iconName, variant, onDownload) {
       toast(err.message, "danger");
     } finally {
       btn.disabled = false;
+      btn.removeAttribute("aria-busy");
+      btn.replaceChildren(...renderIdle());
     }
   });
   return btn;

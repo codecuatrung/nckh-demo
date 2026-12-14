@@ -6,6 +6,7 @@ from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from backend.application.users import AuthService
@@ -23,8 +24,9 @@ def create_app(settings: AppSettings | None = None) -> FastAPI:
     app = FastAPI(
         title=APP_TITLE,
         version=VERSION,
-        docs_url="/docs",
-        redoc_url="/redoc",
+        docs_url="/docs" if settings.is_development else None,
+        redoc_url="/redoc" if settings.is_development else None,
+        openapi_url="/openapi.json" if settings.is_development else None,
     )
 
     app_db = AppDatabase(settings.app_db)
@@ -34,6 +36,8 @@ def create_app(settings: AppSettings | None = None) -> FastAPI:
     app.state.settings = settings
     app.state.app_db = app_db
     app.state.auth = auth_service
+
+    app.add_middleware(GZipMiddleware, minimum_size=1000)
 
     if settings.cors_origins:
         app.add_middleware(

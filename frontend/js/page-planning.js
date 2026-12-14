@@ -1,7 +1,7 @@
 /** Màn hình Dự báo nhu cầu 3 kịch bản và Gợi ý nhập hàng A/B/C. */
 import { apiDownloadPost, apiGet, apiPost } from "/js/api.js";
 import { actualColor, bandFill, createForecastChart, forecastColor } from "/js/chart-forecast.js";
-import { card, csvButton, dataTable, downloadReportBtn, el, format, formatDate, formatDateTime, icon, statTile, toast } from "/js/ui.js";
+import { badge, card, csvButton, dataTable, downloadReportBtn, el, format, formatDate, formatDateTime, icon, money, statTile, toast } from "/js/ui.js";
 
 export function renderForecast(detail, ctx) {
   const past = detail.weeks.map((date, i) => ({ date, value: detail.demand[i], forecast: false }));
@@ -324,9 +324,81 @@ export async function renderOrders(detail, endpoint, ctx) {
     reviewBody = form;
   }
 
+  // Khối tối ưu phân bổ theo trần ngân sách (budgetCap)
+  const capInput = el("input", {
+    type: "number",
+    className: "form-control form-control-sm",
+    min: "1000",
+    step: "100000",
+    placeholder: "Ví dụ: 50000000",
+  });
+  const capBtn = el("button", { type: "submit", className: "btn btn-sm btn-outline-primary text-nowrap" }, icon("bi-sliders", "me-1"), "Phân bổ ưu tiên");
+  const capOut = el("div", { className: "mt-3" });
+  const capForm = el(
+    "form",
+    { className: "d-flex flex-wrap align-items-end gap-2" },
+    el(
+      "div",
+      { className: "flex-grow-1", style: "min-width: 220px" },
+      el("label", { className: "form-label small mb-1 fw-semibold" }, "Trần ngân sách tối đa kỳ này (₫)"),
+      capInput
+    ),
+    capBtn
+  );
+  capForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const capVal = Number(capInput.value);
+    if (!Number.isFinite(capVal) || capVal <= 0) {
+      toast("Nhập trần ngân sách lớn hơn 0.", "warning");
+      return;
+    }
+    capBtn.disabled = true;
+    try {
+      const res = await apiPost(`${ds}/budget-optimize`, {
+        budgetCap: capVal,
+        configurations: ctx.getConfigs(),
+      });
+      const rows = (res.items || []).map((r) => [
+        `#${r.priorityRank}`,
+        `${r.code} · ${r.name}`,
+        r.coverage != null ? `${r.coverage} tuần` : "—",
+        format(r.suggestedC),
+        format(r.allocatedQty),
+        money(r.allocatedCost),
+        badge(r.status, r.status === "Đủ đề xuất" ? "success" : r.status === "Cấp một phần" ? "warning" : "secondary"),
+      ]);
+      capOut.replaceChildren(
+        el(
+          "div",
+          { className: "d-flex flex-wrap gap-2 small mb-2" },
+          badge(`Trần: ${money(res.budgetCap)}`, "secondary"),
+          badge(`Đã phân bổ: ${money(res.allocatedTotal)} (${res.utilizationPct}%)`, "primary"),
+          badge(`Còn dư: ${money(res.remainingBudget)}`, "success"),
+          badge(`Đủ: ${res.fullyFundedCount} · Một phần: ${res.partialCount} · Hoãn: ${res.deferredCount}`, "info")
+        ),
+        dataTable(
+          ["Ưu tiên", "Vật tư", "Độ phủ", "Đề xuất C", "Phân bổ", "Chi phí", "Trạng thái"],
+          rows,
+          { emptyMessage: "Không có mã vật tư nào cần đặt hàng kỳ này.", numericCols: [3, 4, 5] }
+        )
+      );
+    } catch (err) {
+      toast(err.message || "Không tính được phân bổ ngân sách.", "danger");
+    } finally {
+      capBtn.disabled = false;
+    }
+  });
+  const budgetCapCard = card({
+    className: "mb-3",
+    title: "Tối ưu phân bổ theo trần ngân sách kỳ này",
+    subtitle: "Tự động xếp hạng ưu tiên vật tư có nguy cơ thiếu hàng cao nhất sao cho tổng chi phí không vượt trần",
+    body: el("div", {}, capForm, capOut),
+  });
+
   return [
     policyRow,
     explainCard,
+    budgetCapCard,
     card({
       className: "mb-3",
       title: "Rà soát & phê duyệt phương án C",

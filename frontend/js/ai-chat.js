@@ -241,14 +241,34 @@ export function initAiChat({ getContext }) {
     }
   }
 
+  let closeTimer = 0;
   function toggle(forceState) {
-    isOpen = typeof forceState === "boolean" ? forceState : !isOpen;
-    panel.classList.toggle("d-none", !isOpen);
-    fab.classList.toggle("is-open", isOpen);
+    const next = typeof forceState === "boolean" ? forceState : !isOpen;
+    if (next === isOpen) return;
+    isOpen = next;
+    if (closeTimer) {
+      clearTimeout(closeTimer);
+      closeTimer = 0;
+    }
+    const reduced = Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches);
     if (isOpen) {
+      panel.classList.remove("d-none", "is-closing");
+      fab.classList.add("is-open");
       refreshContext();
       if (!messagesEl.childElementCount) renderWelcome();
       setTimeout(() => input.focus(), 60);
+    } else if (reduced) {
+      panel.classList.add("d-none");
+      panel.classList.remove("is-closing");
+      fab.classList.remove("is-open");
+    } else {
+      panel.classList.add("is-closing");
+      fab.classList.remove("is-open");
+      closeTimer = setTimeout(() => {
+        panel.classList.add("d-none");
+        panel.classList.remove("is-closing");
+        closeTimer = 0;
+      }, 170);
     }
   }
 

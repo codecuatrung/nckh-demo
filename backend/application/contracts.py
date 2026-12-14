@@ -136,3 +136,7 @@ class UpdateUserRequest(BaseModel):
 
 class ResetPasswordRequest(BaseModel):
     newPassword: str = Field(min_length=8, max_length=256)
+
+class BudgetOptimizeRequest(BaseModel):
+    budgetCap: float = Field(..., gt=0, le=1_000_000_000_000)
+    configurations: dict[str, Settings] = Field(default_factory=dict)

@@ -17,6 +17,17 @@ from data_pipeline.five_tables import build_sample_five_table_workbook
 MAX_EXCEL_BYTES = 20 * 1024 * 1024
 _upload_rate_limiter = RateLimiter(max_requests=20, window_seconds=60)
 
+async def _read_bounded_body(request: Request, max_bytes: int) -> bytes:
+    """Đọc toàn bộ body theo chunk để kiểm tra kích thước thực tế kể cả với chunked request."""
+    chunks: list[bytes] = []
+    total = 0
+    async for chunk in request.stream():
+        total += len(chunk)
+        if total > max_bytes:
+            raise ValidationFailed(f"Tệp vượt quá giới hạn tối đa {max_bytes // (1024 * 1024)} MB.")
+        chunks.append(chunk)
+    return b"".join(chunks)
+
 def build_router(prefix: str, *, include_in_schema: bool = True) -> APIRouter:
     router = APIRouter(prefix=prefix, tags=["Datasets"], include_in_schema=include_in_schema)
 
@@ -57,12 +68,11 @@ def build_router(prefix: str, *, include_in_schema: bool = True) -> APIRouter:
     ):
         retry = _upload_rate_limiter.check(client_ip(request) or "local")
         if retry > 0:
-            raise TooManyRequests(f"Bạn đang tải tệp quá nhanh. Thử lại sau {retry} giây.")
-        content = await request.body()
+            raise TooManyRequests(f"Bạn đang tải tệp quá nhanh. Thử lại sau {retry} giây.", retry_after=retry)
+        max_bytes = min(MAX_EXCEL_BYTES, getattr(request.app.state.settings, "max_upload_mb", 20) * 1024 * 1024)
+        content = await _read_bounded_body(request, max_bytes)
         if not content:
             raise ValidationFailed("Chưa nhận được nội dung tệp tải lên.")
-        if len(content) > MAX_EXCEL_BYTES:
-            raise ValidationFailed("Tệp vượt quá giới hạn tối đa 20 MB.")
         return datasets.preview_universal_ingest(content, filename=filename, name=name)
 
     @router.post("/datasets/ingest", status_code=201)
@@ -75,12 +85,11 @@ def build_router(prefix: str, *, include_in_schema: bool = True) -> APIRouter:
     ):
         retry = _upload_rate_limiter.check(client_ip(request) or "local")
         if retry > 0:
-            raise TooManyRequests(f"Bạn đang tải tệp quá nhanh. Thử lại sau {retry} giây.")
-        content = await request.body()
+            raise TooManyRequests(f"Bạn đang tải tệp quá nhanh. Thử lại sau {retry} giây.", retry_after=retry)
+        max_bytes = min(MAX_EXCEL_BYTES, getattr(request.app.state.settings, "max_upload_mb", 20) * 1024 * 1024)
+        content = await _read_bounded_body(request, max_bytes)
         if not content:
             raise ValidationFailed("Chưa nhận được nội dung tệp tải lên.")
-        if len(content) > MAX_EXCEL_BYTES:
-            raise ValidationFailed("Tệp vượt quá giới hạn tối đa 20 MB.")
         result = datasets.create_universal_ingest(content, filename=filename, app_db=db, name=name)
         db.write_audit(
             username=actor.username,
@@ -104,11 +113,10 @@ def build_router(prefix: str, *, include_in_schema: bool = True) -> APIRouter:
         actor: Principal = Depends(require_permission("datasets.manage")),
         db: AppDatabase = Depends(get_app_db),
     ):
-        content = await request.body()
+        max_bytes = min(MAX_EXCEL_BYTES, getattr(request.app.state.settings, "max_upload_mb", 20) * 1024 * 1024)
+        content = await _read_bounded_body(request, max_bytes)
         if not content:
             raise ValidationFailed("Chưa nhận được nội dung tệp Excel (.xlsx).")
-        if len(content) > MAX_EXCEL_BYTES:
-            raise ValidationFailed("Tệp Excel vượt quá giới hạn 10 MB.")
         result = datasets.create_from_five_tables(content, app_db=db, name=name)
         db.write_audit(
             username=actor.username, action="dataset.upload_excel", entity="dataset",

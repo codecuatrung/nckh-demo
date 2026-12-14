@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import OrderedDict
 from dataclasses import replace
 from datetime import date
 from functools import lru_cache
@@ -37,8 +38,11 @@ NEAR_EXPIRY_DAYS = 30
 VERIFIED_HORIZON_WEEKS = 26
 
 _CACHE_LOCK = threading.RLock()
-_OVERVIEW_CACHE: dict[str, dict] = {}
-_ANALYTICS_CACHE: dict[str, object] = {}
+_OVERVIEW_CACHE_MAX = 32
+_ANALYTICS_CACHE_MAX = 64
+_OVERVIEW_CACHE: OrderedDict[str, dict] = OrderedDict()
+_ANALYTICS_CACHE: OrderedDict[str, object] = OrderedDict()
+_INFLIGHT_LOCKS: dict[str, threading.Lock] = {}
 _OVERVIEW_STATS = {"hits": 0, "misses": 0}
 _ANALYTICS_STATS = {"hits": 0, "misses": 0}
 
@@ -76,17 +80,33 @@ def cache_stats() -> dict:
 def _analytics_cached(kind: str, key_parts: list, compute_fn):
     key = hashlib.sha256(json.dumps([kind, key_parts], sort_keys=True, default=str).encode()).hexdigest()
     with _CACHE_LOCK:
-        cached = _ANALYTICS_CACHE.get(key)
-        if cached is not None:
+        if key in _ANALYTICS_CACHE:
+            _ANALYTICS_CACHE.move_to_end(key)
             _ANALYTICS_STATS["hits"] += 1
-            return cached
-        _ANALYTICS_STATS["misses"] += 1
-    result = compute_fn()
-    with _CACHE_LOCK:
-        if len(_ANALYTICS_CACHE) > 64:
-            _ANALYTICS_CACHE.clear()
-        _ANALYTICS_CACHE[key] = result
-    return result
+            return _ANALYTICS_CACHE[key]
+        key_lock = _INFLIGHT_LOCKS.setdefault(key, threading.Lock())
+    with key_lock:
+        with _CACHE_LOCK:
+            if key in _ANALYTICS_CACHE:
+                _ANALYTICS_CACHE.move_to_end(key)
+                _ANALYTICS_STATS["hits"] += 1
+                return _ANALYTICS_CACHE[key]
+            _ANALYTICS_STATS["misses"] += 1
+        try:
+            result = compute_fn()
+        except Exception:
+            with _CACHE_LOCK:
+                if _INFLIGHT_LOCKS.get(key) is key_lock:
+                    _INFLIGHT_LOCKS.pop(key, None)
+            raise
+        with _CACHE_LOCK:
+            _ANALYTICS_CACHE[key] = result
+            _ANALYTICS_CACHE.move_to_end(key)
+            while len(_ANALYTICS_CACHE) > _ANALYTICS_CACHE_MAX:
+                _ANALYTICS_CACHE.popitem(last=False)
+            if _INFLIGHT_LOCKS.get(key) is key_lock:
+                _INFLIGHT_LOCKS.pop(key, None)
+        return result
 
 def plan_scenarios(weeks, demand, lots, settings: Settings, *, lifecycle: dict | None = None) -> tuple[dict, list[date]]:
     start = weeks[-1] + WEEK
@@ -629,10 +649,10 @@ def _overview_cache_key(identifier: str, configurations: dict[str, Settings], ap
 def overview(identifier: str, configurations: dict[str, Settings], app_db: AppDatabase | None = None) -> dict:
     cache_key = _overview_cache_key(identifier, configurations, app_db)
     with _CACHE_LOCK:
-        cached = _OVERVIEW_CACHE.get(cache_key)
-        if cached is not None:
+        if cache_key in _OVERVIEW_CACHE:
+            _OVERVIEW_CACHE.move_to_end(cache_key)
             _OVERVIEW_STATS["hits"] += 1
-            return cached
+            return _OVERVIEW_CACHE[cache_key]
         _OVERVIEW_STATS["misses"] += 1
 
     weeks, demand, lots, lifecycle = datasets.get_dataset_with_lifecycle(identifier, app_db)
@@ -717,9 +737,10 @@ def overview(identifier: str, configurations: dict[str, Settings], app_db: AppDa
         "items": rows,
     }
     with _CACHE_LOCK:
-        if len(_OVERVIEW_CACHE) > 32:
-            _OVERVIEW_CACHE.clear()
         _OVERVIEW_CACHE[cache_key] = result
+        _OVERVIEW_CACHE.move_to_end(cache_key)
+        while len(_OVERVIEW_CACHE) > _OVERVIEW_CACHE_MAX:
+            _OVERVIEW_CACHE.popitem(last=False)
     return result
 
 def item_detail(identifier: str, code: str, settings: Settings | None, app_db: AppDatabase | None = None) -> dict:
@@ -968,3 +989,109 @@ def sensitivity(identifier: str, code: str, settings: Settings, periods: int, op
         [identifier, db_path, code, periods, opening, settings.model_dump(mode="json")],
         _compute,
     )
+
+def optimize_budget_allocation(
+    identifier: str,
+    budget_cap: float,
+    configurations: dict[str, Settings],
+    app_db: AppDatabase | None = None,
+) -> dict:
+    """Xếp hạng ưu tiên nhập hàng theo nguy cơ thiếu hàng sao cho tổng chi phí không vượt trần ngân sách."""
+    if budget_cap <= 0:
+        raise ValidationFailed("Trần ngân sách phải lớn hơn 0.")
+    ov = overview(identifier, configurations, app_db=app_db)
+    meta = datasets.get_metadata(identifier, app_db)
+    saved_all = app_db.get_all_item_settings(identifier) if app_db is not None else {}
+    _, _, all_lots, _ = datasets.get_dataset_with_lifecycle(identifier, app_db)
+
+    candidates = []
+    for row in ov["items"]:
+        suggested = int(row.get("suggestedC") or 0)
+        unit_cost = float(row.get("unitCost") or 0)
+        if suggested <= 0 or unit_cost <= 0:
+            continue
+        code = row["code"]
+        cfg = configurations.get(
+            code,
+            default_settings(all_lots[code], identifier, code, app_db, saved_all=saved_all, meta=meta),
+        )
+        cov = row.get("coverage")
+        cov_val = float(cov) if cov is not None else 99.0
+        # Điểm ưu tiên: độ phủ càng thấp (nguy cơ thiếu hàng càng cao) -> xếp trước
+        urgency = 100.0 / (max(0.1, cov_val) + 0.5)
+        trend_bonus = max(0.0, float(row.get("trendPct") or 0)) * 0.25
+        priority_score = round(urgency + trend_bonus, 2)
+        candidates.append({
+            "code": code,
+            "name": row["name"],
+            "coverage": round(cov_val, 1) if cov is not None else None,
+            "suggestedC": suggested,
+            "unitCost": unit_cost,
+            "pack": max(1, int(cfg.pack or 1)),
+            "moq": max(0, int(cfg.moq or 0)),
+            "requestedCost": round(suggested * unit_cost, 0),
+            "priorityScore": priority_score,
+        })
+
+    candidates.sort(key=lambda c: (-c["priorityScore"], c["coverage"] if c["coverage"] is not None else 999.0, -c["requestedCost"]))
+
+    remaining = float(budget_cap)
+    allocated_total = 0.0
+    requested_total = sum(c["requestedCost"] for c in candidates)
+    fully_funded = partial = deferred = 0
+    results = []
+
+    for rank, item in enumerate(candidates, start=1):
+        req_cost = item["requestedCost"]
+        unit_cost = item["unitCost"]
+        pack = item["pack"]
+        moq = item["moq"]
+        if remaining >= req_cost:
+            alloc_qty = item["suggestedC"]
+            alloc_cost = req_cost
+            status = "Đủ đề xuất"
+            reason = f"Ưu tiên #{rank} (độ phủ {item['coverage']} tuần) — cấp đủ 100% PA C."
+            fully_funded += 1
+        else:
+            max_packs = int(remaining // (unit_cost * pack))
+            alloc_qty = max_packs * pack
+            if alloc_qty > 0 and alloc_qty >= moq:
+                alloc_cost = round(alloc_qty * unit_cost, 0)
+                status = "Cấp một phần"
+                reason = f"Giới hạn trần ngân sách — cấp tối đa {alloc_qty:,}/{item['suggestedC']:,} đv (bội số {pack})."
+                partial += 1
+            else:
+                alloc_qty = 0
+                alloc_cost = 0.0
+                status = "Tạm hoãn"
+                reason = "Ngân sách còn lại không đủ mức đặt tối thiểu (quy cách / MOQ)."
+                deferred += 1
+        remaining = max(0.0, round(remaining - alloc_cost, 0))
+        allocated_total = round(allocated_total + alloc_cost, 0)
+        results.append({
+            "priorityRank": rank,
+            "code": item["code"],
+            "name": item["name"],
+            "coverage": item["coverage"],
+            "priorityScore": item["priorityScore"],
+            "suggestedC": item["suggestedC"],
+            "allocatedQty": alloc_qty,
+            "unitCost": unit_cost,
+            "requestedCost": req_cost,
+            "allocatedCost": alloc_cost,
+            "status": status,
+            "reason": reason,
+        })
+
+    utilization = round((allocated_total / budget_cap * 100.0) if budget_cap > 0 else 0.0, 1)
+    return {
+        "budgetCap": round(float(budget_cap), 0),
+        "requestedTotal": round(requested_total, 0),
+        "allocatedTotal": allocated_total,
+        "remainingBudget": round(max(0.0, budget_cap - allocated_total), 0),
+        "utilizationPct": utilization,
+        "fullyFundedCount": fully_funded,
+        "partialCount": partial,
+        "deferredCount": deferred,
+        "items": results,
+    }

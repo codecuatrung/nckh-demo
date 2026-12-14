@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import sqlite3
+import threading
 from contextlib import closing, contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -149,7 +151,32 @@ MIGRATIONS: tuple[str, ...] = (
     CREATE INDEX IF NOT EXISTS ix_refresh_user ON refresh_tokens(username, revoked);
     CREATE INDEX IF NOT EXISTS ix_refresh_family ON refresh_tokens(family_id);
     """,
+    """
+    ALTER TABLE audit_logs ADD COLUMN prev_hash TEXT;
+    ALTER TABLE audit_logs ADD COLUMN entry_hash TEXT;
+    """,
 )
+
+_AUDIT_GENESIS = "GENESIS"
+_AUDIT_LOCK = threading.Lock()
+
+def _compute_audit_hash(
+    prev_hash: str,
+    created_utc: str,
+    username: str | None,
+    action: str,
+    entity: str | None,
+    entity_id: str | None,
+    detail_json: str | None,
+    ip: str | None,
+    success: int,
+) -> str:
+    canonical = json.dumps(
+        [prev_hash, created_utc, username, action, entity, entity_id, detail_json, ip, int(success)],
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 def utcnow() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
@@ -322,16 +349,97 @@ class AppDatabase:
             connection.execute("DELETE FROM revoked_tokens WHERE expires_at < ?", (now_ts,))
             connection.execute("DELETE FROM refresh_tokens WHERE expires_at < ?", (now_ts,))
 
-    # ----- Nhật ký hệ thống ------------------------------------------------------------------
+    # ----- Nhật ký hệ thống (Tamper-Evident SHA-256 Hash Chain) ------------------------------
     def write_audit(self, *, username, action, entity=None, entity_id=None, detail=None, ip=None,
                     success=True) -> None:
         payload = json.dumps(detail, ensure_ascii=False, default=str) if detail is not None else None
-        with self.connect() as connection:
-            connection.execute(
-                """INSERT INTO audit_logs (created_utc, username, action, entity, entity_id, detail, ip, success)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
-                (utcnow(), username, action, entity, entity_id, payload, ip, int(success)),
+        created = utcnow()
+        ok_int = int(bool(success))
+        with _AUDIT_LOCK, self.connect() as connection:
+            last = connection.execute(
+                "SELECT entry_hash FROM audit_logs ORDER BY id DESC LIMIT 1"
+            ).fetchone()
+            prev_hash = (last["entry_hash"] if last and last["entry_hash"] else _AUDIT_GENESIS)
+            entry_hash = _compute_audit_hash(
+                prev_hash, created, username, action, entity, entity_id, payload, ip, ok_int
             )
+            connection.execute(
+                """INSERT INTO audit_logs
+                   (created_utc, username, action, entity, entity_id, detail, ip, success, prev_hash, entry_hash)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (created, username, action, entity, entity_id, payload, ip, ok_int, prev_hash, entry_hash),
+            )
+
+    def verify_audit_chain(self) -> dict:
+        """Xác minh chuỗi băm SHA-256 của toàn bộ audit_logs để phát hiện chỉnh sửa/xóa thủ công."""
+        with self.connect() as connection:
+            rows = connection.execute(
+                """SELECT id, created_utc, username, action, entity, entity_id, detail, ip, success, prev_hash, entry_hash
+                   FROM audit_logs ORDER BY id ASC"""
+            ).fetchall()
+        expected_prev = _AUDIT_GENESIS
+        checked = 0
+        legacy = 0
+        head_hash: str | None = None
+        for row in rows:
+            stored_hash = row["entry_hash"]
+            stored_prev = row["prev_hash"]
+            if not stored_hash:
+                if checked > 0:
+                    return {
+                        "valid": False,
+                        "checked": checked,
+                        "legacyEntries": legacy,
+                        "total": len(rows),
+                        "brokenAtId": row["id"],
+                        "reason": "Thiếu entry_hash ở giữa chuỗi nhật ký đã được ký.",
+                        "headHash": head_hash,
+                    }
+                legacy += 1
+                continue
+            if stored_prev != expected_prev:
+                return {
+                    "valid": False,
+                    "checked": checked,
+                    "legacyEntries": legacy,
+                    "total": len(rows),
+                    "brokenAtId": row["id"],
+                    "reason": "Chuỗi prev_hash bị đứt đoạn (có thể có dòng bị xóa hoặc chèn thủ công).",
+                    "headHash": head_hash,
+                }
+            recomputed = _compute_audit_hash(
+                stored_prev,
+                row["created_utc"],
+                row["username"],
+                row["action"],
+                row["entity"],
+                row["entity_id"],
+                row["detail"],
+                row["ip"],
+                int(row["success"]),
+            )
+            if recomputed != stored_hash:
+                return {
+                    "valid": False,
+                    "checked": checked,
+                    "legacyEntries": legacy,
+                    "total": len(rows),
+                    "brokenAtId": row["id"],
+                    "reason": "Nội dung bản ghi không khớp với chữ ký SHA-256 (đã bị chỉnh sửa thủ công).",
+                    "headHash": head_hash,
+                }
+            expected_prev = stored_hash
+            head_hash = stored_hash
+            checked += 1
+        return {
+            "valid": True,
+            "checked": checked,
+            "legacyEntries": legacy,
+            "total": len(rows),
+            "brokenAtId": None,
+            "reason": None,
+            "headHash": head_hash,
+        }
 
     def query_audit(self, *, page: int, page_size: int, action: str | None = None,
                     username: str | None = None, search: str | None = None) -> tuple[list[dict], int]:

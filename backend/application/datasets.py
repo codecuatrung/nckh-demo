@@ -6,7 +6,10 @@ from dataclasses import replace
 from datetime import date, timedelta
 from io import BytesIO
 import logging
+import math
 import os
+import statistics
+import zipfile
 
 from backend.application.exceptions import Conflict, NotFound, ServiceUnavailable, ValidationFailed
 from backend.infrastructure.app_db import AppDatabase
@@ -281,6 +284,127 @@ def catalog(app_db: AppDatabase | None = None) -> list[dict]:
         return app_db.dataset_catalog()
     return []
 
+_XLSX_MAGIC = b"PK\x03\x04"
+MAX_UNCOMPRESSED_ZIP_BYTES = 50 * 1024 * 1024  # 50 MB chặn Excel Zip Bomb
+MAX_ZIP_ENTRIES = 2000
+MAX_ZIP_COMPRESSION_RATIO = 200.0
+
+def validate_excel_bytes(
+    content: bytes,
+    *,
+    max_uncompressed_bytes: int = MAX_UNCOMPRESSED_ZIP_BYTES,
+    max_entries: int = MAX_ZIP_ENTRIES,
+) -> None:
+    """Xác thực magic bytes file .xlsx (PK\\x03\\x04) và chặn Excel Zip Bomb trước khi parse."""
+    if not content or len(content) < 4 or not content.startswith(_XLSX_MAGIC):
+        raise ValidationFailed("Tệp Excel (.xlsx) không hợp lệ (sai chữ ký đầu tệp PK\\x03\\x04).")
+    try:
+        with zipfile.ZipFile(BytesIO(content)) as zf:
+            infos = zf.infolist()
+            if len(infos) > max_entries:
+                raise ValidationFailed(
+                    f"Tệp nén chứa quá nhiều mục ({len(infos)} > {max_entries}), từ chối để đảm bảo an toàn."
+                )
+            total_uncompressed = 0
+            for info in infos:
+                if info.file_size < 0:
+                    raise ValidationFailed("Cấu trúc tệp nén không hợp lệ.")
+                total_uncompressed += info.file_size
+                if total_uncompressed > max_uncompressed_bytes:
+                    raise ValidationFailed(
+                        f"Dung lượng giải nén vượt quá giới hạn an toàn ({max_uncompressed_bytes // (1024 * 1024)} MB)."
+                    )
+            compressed_size = max(1, len(content))
+            if total_uncompressed > 5 * 1024 * 1024 and (total_uncompressed / compressed_size) > MAX_ZIP_COMPRESSION_RATIO:
+                raise ValidationFailed("Phát hiện tỷ lệ nén bất thường (nghi ngờ Zip Bomb), đã chặn tệp tải lên.")
+    except zipfile.BadZipFile as error:
+        raise ValidationFailed("Tệp Excel/ZIP bị hỏng hoặc không đúng định dạng nén chuẩn.") from error
+
+def build_quality_report(weeks: list[date], demand: dict[str, list], lots: dict[str, list]) -> dict:
+    """Tạo báo cáo kiểm tra chất lượng dữ liệu khi nạp: tuần thiếu, bất thường IQR/Z-score, lô hết hạn/trùng, đơn giá <= 0."""
+    missing_weeks: list[str] = []
+    if len(weeks) >= 2:
+        sorted_weeks = sorted(weeks)
+        for prev_w, curr_w in zip(sorted_weeks, sorted_weeks[1:]):
+            gap_days = (curr_w - prev_w).days
+            if gap_days > 7:
+                step = prev_w + timedelta(days=7)
+                while step < curr_w and len(missing_weeks) < 52:
+                    missing_weeks.append(step.isoformat())
+                    step += timedelta(days=7)
+
+    anomalies: list[dict] = []
+    for code, values in demand.items():
+        nums = [float(v) for v in values]
+        if len(nums) < 8:
+            continue
+        sorted_nums = sorted(nums)
+        n = len(sorted_nums)
+        q1 = sorted_nums[n // 4]
+        q3 = sorted_nums[(3 * n) // 4]
+        iqr = q3 - q1
+        mean_v = sum(nums) / n
+        sd_v = statistics.pstdev(nums)
+        upper_iqr = q3 + 1.5 * iqr if iqr > 0 else float("inf")
+        lower_iqr = max(0.0, q1 - 1.5 * iqr) if iqr > 0 else -1.0
+        for idx, val in enumerate(nums):
+            z = ((val - mean_v) / sd_v) if sd_v > 0 else 0.0
+            is_z = abs(z) >= 3.0
+            is_iqr = iqr > 0 and (val > upper_iqr or val < lower_iqr)
+            if is_z or is_iqr:
+                anomalies.append({
+                    "item": code,
+                    "week": weeks[idx].isoformat() if idx < len(weeks) else "",
+                    "value": round(val, 2),
+                    "zScore": round(z, 2) if math.isfinite(z) else 0.0,
+                    "method": "IQR+Z" if (is_z and is_iqr) else ("Z-score" if is_z else "IQR"),
+                })
+                if len(anomalies) >= 50:
+                    break
+        if len(anomalies) >= 50:
+            break
+
+    ref_date = weeks[-1] if weeks else date.today()
+    expired_or_duplicate: list[dict] = []
+    invalid_unit_costs: list[dict] = []
+    for code, lot_list in lots.items():
+        seen_codes: set[str] = set()
+        for lot in lot_list:
+            lot_code = str(getattr(lot, "code", ""))
+            expiry = getattr(lot, "expiry", None)
+            cost = float(getattr(lot, "cost", 0) or 0)
+            if lot_code in seen_codes:
+                expired_or_duplicate.append({"item": code, "lot": lot_code, "reason": "Trùng mã lô"})
+            else:
+                seen_codes.add(lot_code)
+            if expiry is not None and expiry <= ref_date:
+                expired_or_duplicate.append({
+                    "item": code,
+                    "lot": lot_code,
+                    "expiry": expiry.isoformat(),
+                    "reason": "Lô đã hết hạn tại ngày chốt dữ liệu",
+                })
+            if cost <= 0:
+                invalid_unit_costs.append({
+                    "item": code,
+                    "lot": lot_code,
+                    "unitCost": cost,
+                    "reason": "Đơn giá bất thường (<= 0)",
+                })
+
+    return {
+        "missingWeeks": missing_weeks,
+        "anomalies": anomalies,
+        "expiredOrDuplicateLots": expired_or_duplicate,
+        "invalidUnitCosts": invalid_unit_costs,
+        "summary": {
+            "missingWeekCount": len(missing_weeks),
+            "anomalyCount": len(anomalies),
+            "expiredOrDuplicateLotCount": len(expired_or_duplicate),
+            "invalidUnitCostCount": len(invalid_unit_costs),
+        },
+    }
+
 def parse_upload(demand_csv: str, lots_csv: str):
     try:
         return read_csv_files(BytesIO(demand_csv.encode()), BytesIO(lots_csv.encode()))
@@ -291,8 +415,10 @@ def create(demand_csv: str, lots_csv: str, app_db: AppDatabase | None = None, *,
            metadata: dict | None = None, name: str | None = None) -> dict:
     data = parse_upload(demand_csv, lots_csv)
     identifier = dataset_id(*data)
-    weeks, demand, _ = data
+    weeks, demand, lots = data
+    quality_report = build_quality_report(weeks, demand, lots)
     meta = dict(metadata or {"sourceKind": "csv-2"})
+    meta["qualityReport"] = quality_report
     if name and name.strip():
         meta["name"] = name.strip()
     if _use_sqlserver():
@@ -302,14 +428,29 @@ def create(demand_csv: str, lots_csv: str, app_db: AppDatabase | None = None, *,
             identifier, demand_csv, lots_csv, len(demand), len(weeks),
             metadata=meta,
         )
-    return {"id": identifier, "name": meta.get("name"), "items": len(demand), "weeks": len(weeks), "metadata": meta}
+    return {
+        "id": identifier,
+        "name": meta.get("name"),
+        "items": len(demand),
+        "weeks": len(weeks),
+        "metadata": meta,
+        "qualityReport": quality_report,
+    }
+
+def _check_archive_if_applicable(content: bytes, filename: str) -> None:
+    lower = (filename or "").lower()
+    if lower.endswith((".xlsx", ".xlsm", ".zip")) or content.startswith(b"PK"):
+        validate_excel_bytes(content)
 
 def preview_universal_ingest(content: bytes, *, filename: str = "", name: str | None = None) -> dict:
     """Chế độ xem trước (dry-run): kiểm tra định dạng, chất lượng & cảnh báo trước khi lưu chính thức."""
+    _check_archive_if_applicable(content, filename)
     try:
         parsed = ingest_flexible_source(content, filename=filename, dataset_name=name)
     except ValueError as error:
         raise ValidationFailed(str(error)) from error
+    weeks, demand, lots = parse_upload(parsed["demandCsv"], parsed["lotsCsv"])
+    quality_report = build_quality_report(weeks, demand, lots)
     return {
         "valid": True,
         "datasetName": parsed["metadata"]["name"],
@@ -321,6 +462,7 @@ def preview_universal_ingest(content: bytes, *, filename: str = "", name: str | 
         "weekRange": parsed["weekRange"],
         "warnings": parsed["warnings"],
         "qualityTable": parsed["metadata"]["qualityTable"],
+        "qualityReport": quality_report,
         "sampleItems": parsed["sampleItems"],
     }
 
@@ -332,6 +474,7 @@ def create_universal_ingest(
     name: str | None = None,
 ) -> dict:
     """Nạp và lưu chính thức bộ dữ liệu từ mọi định dạng (.xlsx, .json, .zip, .csv/.tsv)."""
+    _check_archive_if_applicable(content, filename)
     try:
         parsed = ingest_flexible_source(content, filename=filename, dataset_name=name)
     except ValueError as error:
@@ -339,6 +482,7 @@ def create_universal_ingest(
     return create(parsed["demandCsv"], parsed["lotsCsv"], app_db=app_db, metadata=parsed["metadata"], name=name)
 
 def create_from_five_tables(content: bytes, app_db: AppDatabase | None = None, *, name: str | None = None) -> dict:
+    validate_excel_bytes(content)
     try:
         parsed = parse_five_table_excel(content)
     except ValueError as error:

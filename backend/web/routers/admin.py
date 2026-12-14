@@ -88,3 +88,10 @@ def get_audit_logs(
         "pageSize": pageSize,
         "actions": db.audit_actions(),
     }
+
+@router.get("/audit-logs/verify")
+def verify_audit_logs(
+    _: Principal = Depends(require_permission("audit.view")),
+    db: AppDatabase = Depends(get_app_db),
+):
+    return db.verify_audit_chain()

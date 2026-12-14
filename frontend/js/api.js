@@ -120,25 +120,22 @@ export async function request(path, { method = "GET", body, auth = true, _retrie
   return response.json().catch(() => null);
 }
 
-export async function apiUploadBinary(path, fileOrBlob) {
+export async function apiUploadBinary(path, fileOrBlob, { _retried = false } = {}) {
   const url = path.startsWith("/") ? path : "/api/v1/" + path;
   const response = await fetch(url, {
     method: "POST",
     headers: authHeaders({ "Content-Type": "application/octet-stream" }),
     body: fileOrBlob,
   });
+  if (response.status === 401 && !_retried && !url.includes("/auth/")) {
+    const refreshed = await tryRefreshSession();
+    if (refreshed) return apiUploadBinary(path, fileOrBlob, { _retried: true });
+  }
   if (!response.ok) throw await parseError(response);
   return response.json();
 }
 
-export async function apiDownloadPost(path, body, fallbackFilename) {
-  const url = path.startsWith("/") ? path : "/api/v1/" + path;
-  const response = await fetch(url, {
-    method: "POST",
-    headers: authHeaders({ "Content-Type": "application/json" }),
-    body: JSON.stringify(body ?? {}),
-  });
-  if (!response.ok) throw await parseError(response);
+async function triggerBlobDownload(response, fallbackFilename) {
   const blob = await response.blob();
   const disp = response.headers.get("Content-Disposition") || "";
   const match = disp.match(/filename="([^"]+)"/);
@@ -149,6 +146,35 @@ export async function apiDownloadPost(path, body, fallbackFilename) {
   a.download = filename;
   a.click();
   setTimeout(() => URL.revokeObjectURL(blobUrl), 1500);
+}
+
+export async function apiDownloadPost(path, body, fallbackFilename, { _retried = false } = {}) {
+  const url = path.startsWith("/") ? path : "/api/v1/" + path;
+  const response = await fetch(url, {
+    method: "POST",
+    headers: authHeaders({ "Content-Type": "application/json" }),
+    body: JSON.stringify(body ?? {}),
+  });
+  if (response.status === 401 && !_retried && !url.includes("/auth/")) {
+    const refreshed = await tryRefreshSession();
+    if (refreshed) return apiDownloadPost(path, body, fallbackFilename, { _retried: true });
+  }
+  if (!response.ok) throw await parseError(response);
+  await triggerBlobDownload(response, fallbackFilename);
+}
+
+export async function apiDownloadGet(path, fallbackFilename, { _retried = false } = {}) {
+  const url = path.startsWith("/") ? path : "/api/v1/" + path;
+  const response = await fetch(url, {
+    method: "GET",
+    headers: authHeaders(),
+  });
+  if (response.status === 401 && !_retried && !url.includes("/auth/")) {
+    const refreshed = await tryRefreshSession();
+    if (refreshed) return apiDownloadGet(path, fallbackFilename, { _retried: true });
+  }
+  if (!response.ok) throw await parseError(response);
+  await triggerBlobDownload(response, fallbackFilename);
 }
 
 export const apiGet = (path) => request(path, { method: "GET" });

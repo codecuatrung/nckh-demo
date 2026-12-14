@@ -1,6 +1,11 @@
 /** Biểu đồ phân tích độ nhạy giá trị hết hạn theo mức dự phòng (Hình 3). */
 import { el, format, money } from "/js/ui.js";
 
+const prefersReducedMotion = () =>
+  typeof window !== "undefined" && Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches);
+
+const easeOutCubic = (t) => 1 - (1 - t) ** 3;
+
 export function createSensitivityChart(rows) {
   const wrap = el("div", { className: "chart" });
   const canvas = el("canvas", {
@@ -17,6 +22,7 @@ export function createSensitivityChart(rows) {
     { key: "costC", label: "Phương án C (Xét hạn dùng)", color: "#198754" },
   ];
   const maxVal = Math.max(1, ...rows.flatMap((r) => [r.costA, r.costB, r.costC]));
+  let progress = prefersReducedMotion() ? 1 : 0;
 
   function draw() {
     const { width, height } = canvas.getBoundingClientRect();
@@ -53,6 +59,12 @@ export function createSensitivityChart(rows) {
     ctx.fillStyle = "#506477";
     rows.forEach((r, i) => ctx.fillText(`DP ${format(r.reserve)}`, x(i), height - 11));
 
+    ctx.save();
+    if (progress < 1) {
+      ctx.beginPath();
+      ctx.rect(left - 6, top - 8, (right - left + 12) * progress, bottom - top + 16);
+      ctx.clip();
+    }
     for (const s of series) {
       ctx.strokeStyle = s.color;
       ctx.lineWidth = s.key === "costC" ? 3 : 2;
@@ -69,10 +81,30 @@ export function createSensitivityChart(rows) {
         ctx.fill();
       });
     }
+    ctx.restore();
   }
 
   const observer = new ResizeObserver(draw);
   observer.observe(canvas);
-  draw();
-  return { chart: wrap, disconnect: () => observer.disconnect() };
+  let rafId = 0;
+  if (!prefersReducedMotion()) {
+    let startTs = 0;
+    const step = (now) => {
+      if (!startTs) startTs = now;
+      const raw = Math.min(1, (now - startTs) / 350);
+      progress = easeOutCubic(raw);
+      draw();
+      if (raw < 1) rafId = requestAnimationFrame(step);
+    };
+    rafId = requestAnimationFrame(step);
+  } else {
+    draw();
+  }
+  return {
+    chart: wrap,
+    disconnect: () => {
+      if (rafId) cancelAnimationFrame(rafId);
+      observer.disconnect();
+    },
+  };
 }

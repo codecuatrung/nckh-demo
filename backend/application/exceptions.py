@@ -4,9 +4,10 @@ class AppError(Exception):
     status = 400
     title = "Yêu cầu không hợp lệ"
 
-    def __init__(self, detail: str):
+    def __init__(self, detail: str, *, headers: dict[str, str] | None = None):
         super().__init__(detail)
         self.detail = detail
+        self.headers = headers or {}
 
 class ValidationFailed(AppError):
     status = 422
@@ -31,6 +32,11 @@ class Forbidden(AppError):
 class TooManyRequests(AppError):
     status = 429
     title = "Quá nhiều yêu cầu"
+
+    def __init__(self, detail: str, *, retry_after: int | None = None):
+        headers = {"Retry-After": str(max(1, int(retry_after)))} if retry_after is not None else None
+        super().__init__(detail, headers=headers)
+        self.retry_after = retry_after
 
 class ServiceUnavailable(AppError):
     status = 503

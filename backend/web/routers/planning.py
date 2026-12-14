@@ -7,6 +7,7 @@ from fastapi.responses import Response
 
 from backend.application import datasets, planning
 from backend.application.contracts import (
+    BudgetOptimizeRequest,
     CreateItemRequest,
     CreateLotRequest,
     RecordTransactionRequest,
@@ -31,6 +32,16 @@ def build_router(prefix: str, *, include_in_schema: bool = True) -> APIRouter:
         db: AppDatabase = Depends(get_app_db),
     ):
         return planning.overview(identifier, configurations, app_db=db)
+
+    @router.post("/{identifier}/budget-optimize")
+    def budget_optimize(
+        identifier: str,
+        payload: BudgetOptimizeRequest,
+        db: AppDatabase = Depends(get_app_db),
+    ):
+        return planning.optimize_budget_allocation(
+            identifier, payload.budgetCap, payload.configurations, app_db=db
+        )
 
     @router.post("/{identifier}/item")
     def item(

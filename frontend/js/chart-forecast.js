@@ -1,3 +1,8 @@
+const prefersReducedMotion = () =>
+  typeof window !== "undefined" && Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches);
+
+const easeOutCubic = (t) => 1 - (1 - t) ** 3;
+
 export const actualColor = "#0d9488";
 export const forecastColor = "#6366f1";
 export const bandFill = "rgba(99, 102, 241, 0.16)";
@@ -40,6 +45,7 @@ export function createForecastChart(points, formatNumber, formatDate) {
   const scale = interval * 4;
   let active = null;
   let bounds;
+  let progress = prefersReducedMotion() ? 1 : 0;
 
   function draw() {
     const { width, height } = canvas.getBoundingClientRect();
@@ -94,6 +100,14 @@ export function createForecastChart(points, formatNumber, formatDate) {
       }
     }
 
+    // Quét đường thực tế, dải kịch bản và đường dự báo từ trái sang phải
+    context.save();
+    if (progress < 1) {
+      context.beginPath();
+      context.rect(left - 2, top - 8, (right - left + 4) * progress, bottom - top + 16);
+      context.clip();
+    }
+
     // Tô nền mờ dưới đường thực tế
     if (split > 1) {
       const areaGrad = context.createLinearGradient(0, top, 0, bottom);
@@ -135,6 +149,7 @@ export function createForecastChart(points, formatNumber, formatDate) {
       context.stroke();
     }
     context.setLineDash([]);
+    context.restore();
 
     if (active !== null && points[active]) {
       const cursorX = x(active);
@@ -215,5 +230,23 @@ export function createForecastChart(points, formatNumber, formatDate) {
   select(null);
   const observer = new ResizeObserver(draw);
   observer.observe(canvas);
-  return { chart, disconnect: () => observer.disconnect() };
+  let rafId = 0;
+  if (!prefersReducedMotion()) {
+    let startTs = 0;
+    const step = (now) => {
+      if (!startTs) startTs = now;
+      const raw = Math.min(1, (now - startTs) / 350);
+      progress = easeOutCubic(raw);
+      draw();
+      if (raw < 1) rafId = requestAnimationFrame(step);
+    };
+    rafId = requestAnimationFrame(step);
+  }
+  return {
+    chart,
+    disconnect: () => {
+      if (rafId) cancelAnimationFrame(rafId);
+      observer.disconnect();
+    },
+  };
 }

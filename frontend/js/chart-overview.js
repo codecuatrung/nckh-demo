@@ -2,6 +2,30 @@
 
 import { el, format, money } from "/js/ui.js";
 
+const prefersReducedMotion = () =>
+  typeof window !== "undefined" && Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches);
+
+const easeOutCubic = (t) => 1 - (1 - t) ** 3;
+
+function animateProgress(durationMs, onTick) {
+  if (prefersReducedMotion()) {
+    onTick(1);
+    return () => {};
+  }
+  let rafId = 0;
+  let start = 0;
+  const step = (now) => {
+    if (!start) start = now;
+    const raw = Math.min(1, (now - start) / durationMs);
+    onTick(easeOutCubic(raw));
+    if (raw < 1) rafId = requestAnimationFrame(step);
+  };
+  rafId = requestAnimationFrame(step);
+  return () => {
+    if (rafId) cancelAnimationFrame(rafId);
+  };
+}
+
 function roundTopRect(ctx, x, y, w, h, r) {
   const rad = Math.min(r, w / 2, h);
   ctx.beginPath();
@@ -50,6 +74,7 @@ export function createBudgetComparisonChart(budgetSummary) {
   const maxVal = Math.max(1, ...bars.map((b) => b.value)) * 1.24;
   let hovered = -1;
   let hitBoxes = [];
+  let progress = prefersReducedMotion() ? 1 : 0;
 
   function draw() {
     const { width, height } = canvas.getBoundingClientRect();
@@ -85,10 +110,11 @@ export function createBudgetComparisonChart(budgetSummary) {
     bars.forEach((b, idx) => {
       const cx = left + slot * idx + slot / 2;
       const x = cx - barW / 2;
-      const h = Math.max(4, (b.value / maxVal) * chartH);
+      const targetH = Math.max(4, (b.value / maxVal) * chartH);
+      const h = Math.max(2, targetH * progress);
       const y = bottom - h;
       const isHover = hovered === idx;
-      hitBoxes.push({ x: left + slot * idx, w: slot, cx, y, bar: b });
+      hitBoxes.push({ x: left + slot * idx, w: slot, cx, y: bottom - targetH, bar: b });
 
       if (isHover) {
         ctx.fillStyle = "rgba(13, 148, 136, 0.06)";
@@ -99,11 +125,14 @@ export function createBudgetComparisonChart(budgetSummary) {
       roundTopRect(ctx, x, y, barW, h, 5);
       ctx.fill();
 
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, progress * 1.25);
       ctx.fillStyle = "#0f172a";
       ctx.font = `${isHover ? "800" : "700"} 12px Segoe UI, system-ui, sans-serif`;
       ctx.textAlign = "center";
       ctx.textBaseline = "bottom";
       ctx.fillText(money(b.value), cx, y - 6);
+      ctx.restore();
 
       ctx.fillStyle = isHover ? "#0f172a" : "#475569";
       ctx.font = "600 11.5px Segoe UI, system-ui, sans-serif";
@@ -139,8 +168,17 @@ export function createBudgetComparisonChart(budgetSummary) {
 
   const observer = new ResizeObserver(draw);
   observer.observe(canvas);
-  draw();
-  return { chart: wrap, disconnect: () => observer.disconnect() };
+  const stopAnim = animateProgress(350, (p) => {
+    progress = p;
+    draw();
+  });
+  return {
+    chart: wrap,
+    disconnect: () => {
+      stopAnim();
+      observer.disconnect();
+    },
+  };
 }
 
 export function createItemRiskChart(items) {
@@ -159,6 +197,7 @@ export function createItemRiskChart(items) {
   const maxVal = Math.max(1, ...list.map((i) => Math.max(i.stockValue || 0, i.loss || 0))) * 1.15;
   let hovered = -1;
   let rowBounds = [];
+  let progress = prefersReducedMotion() ? 1 : 0;
 
   function draw() {
     const { width, height } = canvas.getBoundingClientRect();
@@ -198,7 +237,7 @@ export function createItemRiskChart(items) {
       ctx.font = "10.5px ui-monospace, Consolas, monospace";
       ctx.fillText(String(item.code || ""), 6, yCenter + 9);
 
-      const stockW = Math.max(4, ((item.stockValue || 0) / maxVal) * barArea);
+      const stockW = Math.max(3, Math.max(4, ((item.stockValue || 0) / maxVal) * barArea) * progress);
       const stockGrad = ctx.createLinearGradient(labelW, 0, labelW + stockW, 0);
       stockGrad.addColorStop(0, "#cbd5e1");
       stockGrad.addColorStop(1, "#94a3b8");
@@ -208,7 +247,7 @@ export function createItemRiskChart(items) {
 
       const lossVal = Number(item.loss || 0);
       if (lossVal > 0) {
-        const lossW = Math.max(6, (lossVal / maxVal) * barArea);
+        const lossW = Math.max(3, Math.max(6, (lossVal / maxVal) * barArea) * progress);
         const riskGrad = ctx.createLinearGradient(labelW, 0, labelW + lossW, 0);
         riskGrad.addColorStop(0, "#f43f5e");
         riskGrad.addColorStop(1, "#be123c");
@@ -217,14 +256,17 @@ export function createItemRiskChart(items) {
         ctx.fill();
       } else {
         ctx.fillStyle = "#10b981";
-        roundRightRect(ctx, labelW, yCenter + 1, 6, barH, 3);
+        roundRightRect(ctx, labelW, yCenter + 1, Math.max(2, 6 * progress), barH, 3);
         ctx.fill();
       }
 
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, progress * 1.25);
       ctx.textAlign = "right";
       ctx.font = "600 11px Segoe UI, system-ui, sans-serif";
       ctx.fillStyle = lossVal > 0 ? "#be123c" : "#059669";
       ctx.fillText(lossVal > 0 ? `Rủi ro ${format(Math.round(lossVal / 1000))}k` : "An toàn", width - 6, yCenter + 3);
+      ctx.restore();
     });
   }
 
@@ -253,6 +295,15 @@ export function createItemRiskChart(items) {
 
   const observer = new ResizeObserver(draw);
   observer.observe(canvas);
-  draw();
-  return { chart: wrap, disconnect: () => observer.disconnect() };
+  const stopAnim = animateProgress(350, (p) => {
+    progress = p;
+    draw();
+  });
+  return {
+    chart: wrap,
+    disconnect: () => {
+      stopAnim();
+      observer.disconnect();
+    },
+  };
 }

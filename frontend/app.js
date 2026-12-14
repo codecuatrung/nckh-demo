@@ -2,6 +2,7 @@
 
 import { initAiChat } from "/js/ai-chat.js";
 import {
+  apiDownloadGet,
   apiGet,
   apiPatch,
   apiPost,
@@ -128,8 +129,8 @@ function openNewItem() {
   $("new-item-error").classList.add("d-none");
   form.reset();
   form.elements.code.readOnly = false;
-  $("newItemModalLabel").innerHTML = '<i class="bi bi-plus-circle me-2 text-primary"></i>Thêm vật tư tiêu hao mới';
-  form.querySelector('button[type="submit"]').innerHTML = '<i class="bi bi-check2-circle me-1"></i>Tạo vật tư';
+  $("newItemModalLabel").replaceChildren(icon("bi-plus-circle", "me-2 text-primary"), "Thêm vật tư tiêu hao mới");
+  form.querySelector('button[type="submit"]').replaceChildren(icon("bi-check2-circle", "me-1"), "Tạo vật tư");
   form.elements.initialLotCode.closest(".row").previousElementSibling.classList.remove("d-none");
   form.elements.initialLotCode.closest(".row").classList.remove("d-none");
   getModal(newItemModalEl)?.show();
@@ -150,8 +151,11 @@ function openEditItem(item) {
   form.elements.leadWeeks.value = item.lead_weeks;
   form.elements.reserve.value = item.reserve;
   form.elements.moq.value = item.moq;
-  $("newItemModalLabel").innerHTML = `<i class="bi bi-pencil-square me-2 text-primary"></i>Sửa thông tin vật tư ${item.code}`;
-  form.querySelector('button[type="submit"]').innerHTML = '<i class="bi bi-save me-1"></i>Lưu thay đổi';
+  $("newItemModalLabel").replaceChildren(
+    icon("bi-pencil-square", "me-2 text-primary"),
+    `Sửa thông tin vật tư ${item.code}`
+  );
+  form.querySelector('button[type="submit"]').replaceChildren(icon("bi-save", "me-1"), "Lưu thay đổi");
   form.elements.initialLotCode.closest(".row").previousElementSibling.classList.add("d-none");
   form.elements.initialLotCode.closest(".row").classList.add("d-none");
   getModal(newItemModalEl)?.show();
@@ -159,17 +163,10 @@ function openEditItem(item) {
 
 async function downloadDbBackup() {
   try {
-    const res = await fetch("/api/v1/system/backup", {
-      headers: { Authorization: `Bearer ${getToken()}` },
-    });
-    if (!res.ok) throw new Error("Không tải được bản sao lưu CSDL.");
-    const blob = await res.blob();
-    const url = URL.createObjectURL(blob);
-    el("a", { href: url, download: "vattu_backup.sqlite3" }).click();
-    setTimeout(() => URL.revokeObjectURL(url), 1500);
+    await apiDownloadGet("/api/v1/system/backup", "vattu_backup.sqlite3");
     toast("Đã tải bản sao lưu cơ sở dữ liệu.");
   } catch (err) {
-    toast(err.message, "danger");
+    toast(err.message || "Không tải được bản sao lưu CSDL.", "danger");
   }
 }
 
@@ -241,50 +238,57 @@ function buildNav(activeRoute) {
     const containsActive = visibleRoutes.includes(activeRoute);
     const expanded = isMiniDesktop || Boolean(query) || containsActive || !state.collapsedGroups.has(group.name);
 
+    const section = el("div", { className: `lm-nav-section${expanded ? " is-open" : ""}` });
     const groupBtn = el(
       "button",
       {
         type: "button",
         className: "lm-nav-link lm-nav-group",
+        title: group.name,
+        "aria-expanded": expanded ? "true" : "false",
         onClick: () => {
-          if (state.collapsedGroups.has(group.name)) state.collapsedGroups.delete(group.name);
+          const willOpen = !section.classList.contains("is-open");
+          section.classList.toggle("is-open", willOpen);
+          groupBtn.setAttribute("aria-expanded", willOpen ? "true" : "false");
+          if (willOpen) state.collapsedGroups.delete(group.name);
           else state.collapsedGroups.add(group.name);
           saveCollapsedGroups(state.collapsedGroups);
-          buildNav(activeRoute);
         },
       },
       icon(group.icon),
       el("span", { className: "lm-nav-text" }, group.name),
-      icon(expanded ? "bi-chevron-down" : "bi-chevron-right", "ms-auto")
+      icon("bi-chevron-right", "ms-auto lm-nav-chevron")
     );
-    navHost.append(groupBtn);
 
-    if (expanded) {
-      const children = el(
-        "div",
-        { className: "lm-nav-children" },
-        visibleRoutes.map((r) => {
-          let countBadge = null;
-          if (r === "expiry" && state.navBadges.expiry > 0) {
-            countBadge = el("span", { className: "lm-nav-badge lm-nav-badge-danger", title: `${state.navBadges.expiry} mã cần rà soát hạn dùng` }, String(state.navBadges.expiry));
-          } else if (r === "orders" && state.navBadges.orders > 0) {
-            countBadge = el("span", { className: "lm-nav-badge lm-nav-badge-info", title: `${state.navBadges.orders} mã đề xuất nhập kỳ này` }, String(state.navBadges.orders));
-          }
-          return el(
-            "a",
-            {
-              href: `#${r}`,
-              title: VIEWS[r].title,
-              className: `lm-nav-link${r === activeRoute ? " active" : ""}`,
-            },
-            icon(VIEWS[r].icon),
-            el("span", { className: "lm-nav-text" }, VIEWS[r].title),
-            countBadge
-          );
-        })
-      );
-      navHost.append(children);
-    }
+    const children = el(
+      "div",
+      { className: "lm-nav-children" },
+      visibleRoutes.map((r) => {
+        let countBadge = null;
+        if (r === "expiry" && state.navBadges.expiry > 0) {
+          countBadge = el("span", { className: "lm-nav-badge lm-nav-badge-danger", title: `${state.navBadges.expiry} mã cần rà soát hạn dùng` }, String(state.navBadges.expiry));
+        } else if (r === "orders" && state.navBadges.orders > 0) {
+          countBadge = el("span", { className: "lm-nav-badge lm-nav-badge-info", title: `${state.navBadges.orders} mã đề xuất nhập kỳ này` }, String(state.navBadges.orders));
+        }
+        const tooltipText = VIEWS[r].desc ? `${VIEWS[r].title} — ${VIEWS[r].desc}` : VIEWS[r].title;
+        return el(
+          "a",
+          {
+            href: `#${r}`,
+            title: tooltipText,
+            "aria-label": VIEWS[r].title,
+            "data-tooltip": VIEWS[r].title,
+            className: `lm-nav-link${r === activeRoute ? " active" : ""}`,
+          },
+          icon(VIEWS[r].icon),
+          el("span", { className: "lm-nav-text" }, VIEWS[r].title),
+          countBadge
+        );
+      })
+    );
+
+    section.append(groupBtn, el("div", { className: "lm-nav-collapse" }, children));
+    navHost.append(section);
   }
 
   if (query && !firstMatch) {
